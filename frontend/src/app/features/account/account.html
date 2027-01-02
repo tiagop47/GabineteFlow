@@ -11,19 +11,21 @@
       <form [formGroup]="form" (ngSubmit)="submit()">
         <h2>{{ forced() ? 'Escolha a sua palavra-passe' : 'Alterar palavra-passe' }}</h2>
         @if (forced()) {
-        <p class="text-sm/copy text-muted">
-          A sua palavra-passe foi reposta por outra pessoa. Introduza a temporária que recebeu e
-          escolha a sua.
-        </p>
-        } @let currentInvalid = form.controls.currentPassword.touched &&
-        form.controls.currentPassword.invalid; @let newInvalid = form.controls.newPassword.touched
-        && form.controls.newPassword.invalid; @let confirmInvalid =
-        form.controls.confirmation.touched && (form.controls.confirmation.invalid ||
-        form.hasError('mismatch'));
+          <p class="text-sm/copy text-muted">
+            A sua palavra-passe foi reposta por outra pessoa. Introduza a temporária que recebeu e
+            escolha a sua.
+          </p>
+        }
+        @let currentInvalid =
+          form.controls.currentPassword.touched && form.controls.currentPassword.invalid;
+        @let newInvalid = form.controls.newPassword.touched && form.controls.newPassword.invalid;
+        @let confirmInvalid =
+          form.controls.confirmation.touched &&
+          (form.controls.confirmation.invalid || form.hasError('mismatch'));
         <div class="field">
-          <label for="account-current" class="text-sm font-medium text-ink"
-            >{{ forced() ? 'Palavra-passe temporária' : 'Palavra-passe atual' }}</label
-          >
+          <label for="account-current" class="text-sm font-medium text-ink">{{
+            forced() ? 'Palavra-passe temporária' : 'Palavra-passe atual'
+          }}</label>
           <gf-password-field [disabled]="busy() || loggingOut()">
             <input
               id="account-current"
@@ -38,9 +40,9 @@
             />
           </gf-password-field>
           @if (currentInvalid) {
-          <p id="account-current-error" class="text-xs/copy text-danger" role="alert">
-            {{ fieldError('currentPassword') }}
-          </p>
+            <p id="account-current-error" class="text-xs/copy text-danger" role="alert">
+              {{ fieldError('currentPassword') }}
+            </p>
           }
         </div>
         <div class="field">
@@ -57,17 +59,17 @@
               maxlength="512"
               [attr.aria-invalid]="newInvalid || null"
               [attr.aria-describedby]="
-              'account-password-rules' + (newInvalid ? ' account-new-error' : '')
-            "
+                'account-password-rules' + (newInvalid ? ' account-new-error' : '')
+              "
             />
           </gf-password-field>
           <p id="account-password-rules" class="text-xs/copy font-normal text-muted">
             Mínimo 15 caracteres, com uma maiúscula e 3 números.
           </p>
           @if (newInvalid) {
-          <p id="account-new-error" class="text-xs/copy text-danger" role="alert">
-            {{ fieldError('newPassword') }}
-          </p>
+            <p id="account-new-error" class="text-xs/copy text-danger" role="alert">
+              {{ fieldError('newPassword') }}
+            </p>
           }
         </div>
         <div class="field">
@@ -88,13 +90,13 @@
             />
           </gf-password-field>
           @if (confirmInvalid) {
-          <p id="account-confirm-error" class="text-xs/copy text-danger" role="alert">
-            {{ fieldError('confirmation') }}
-          </p>
+            <p id="account-confirm-error" class="text-xs/copy text-danger" role="alert">
+              {{ fieldError('confirmation') }}
+            </p>
           }
         </div>
         @if (error()) {
-        <gf-alert tone="danger" class="my-4">{{ error() }}</gf-alert>
+          <gf-alert tone="danger" class="my-4">{{ error() }}</gf-alert>
         }
         <button
           gfButton
@@ -109,29 +111,30 @@
         </button>
       </form>
       @if (!forced() && signingPinMemberId(); as memberId) {
-      <gf-staff-pin-section
-        [staffMemberId]="memberId"
-        [headingLevel]="2"
-        [disabled]="busy() || loggingOut()"
-      />
-      } @if (!forced()) {
-      <p class="login-help">
-        <a gfButton variant="quiet" routerLink="/agenda">Voltar ao gabinete</a>
-      </p>
-      } @else {
-      <p class="login-help">
-        <button
-          gfButton
-          variant="quiet"
-          type="button"
-          [class.disabled:opacity-100]="loggingOut()"
+        <gf-staff-pin-section
+          [staffMemberId]="memberId"
+          [headingLevel]="2"
           [disabled]="busy() || loggingOut()"
-          [attr.aria-busy]="loggingOut() ? 'true' : null"
-          (click)="logout()"
-        >
-          {{ loggingOut() ? 'A terminar sessão…' : 'Terminar sessão' }}
-        </button>
-      </p>
+        />
+      }
+      @if (!forced()) {
+        <p class="login-help">
+          <a gfButton variant="quiet" routerLink="/agenda">Voltar ao gabinete</a>
+        </p>
+      } @else {
+        <p class="login-help">
+          <button
+            gfButton
+            variant="quiet"
+            type="button"
+            [class.disabled:opacity-100]="loggingOut()"
+            [disabled]="busy() || loggingOut()"
+            [attr.aria-busy]="loggingOut() ? 'true' : null"
+            (click)="logout()"
+          >
+            {{ loggingOut() ? 'A terminar sessão…' : 'Terminar sessão' }}
+          </button>
+        </p>
       }
     </div>
   </section>

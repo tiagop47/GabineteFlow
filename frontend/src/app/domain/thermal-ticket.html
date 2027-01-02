@@ -1,0 +1,205 @@
+<gf-dialog [title]="ticketTitle()" (closed)="closed.emit()">
+  <div class="ticket-actions print:hidden!">
+    <button
+      type="button"
+      gfButton
+      variant="primary"
+      [disabled]="paperWidthMm() === null || preparing()"
+      (click)="print()"
+    >
+      <gf-icon name="printer" /> Imprimir Talão
+    </button>
+    <button type="button" gfButton variant="secondary" (click)="closed.emit()">Fechar</button>
+  </div>
+  @if (paperWidthMm() === null && !printError()) {
+    <p class="print:hidden!" role="status">A carregar formato do gabinete…</p>
+  }
+  @if (printError()) {
+    <p
+      class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger print:hidden!"
+      role="alert"
+    >
+      {{ printError() }}
+    </p>
+  }
+
+  <!-- Thermal Receipt Preview (80mm / 58mm style) -->
+  <div class="thermal-receipt-container" [style.--ticket-width]="(paperWidthMm() ?? 80) + 'mm'">
+    <div class="thermal-receipt" id="printable-ticket">
+      <div class="receipt-header">
+        <div class="receipt-clinic">{{ clinicName() }}</div>
+        <div class="receipt-subtitle">Comprovativo Operacional</div>
+        <div class="receipt-divider">================================</div>
+      </div>
+
+      <div class="receipt-meta">
+        <div>Data/Hora: {{ date() }}</div>
+        <div>Operador: {{ operator() }}</div>
+      </div>
+      <div class="receipt-divider">--------------------------------</div>
+
+      @if (type() === 'payment') {
+        <div class="receipt-body">
+          <div class="receipt-row bold">
+            <span>Cliente:</span>
+            <span>{{ patientName() }}</span>
+          </div>
+          <div class="receipt-row">
+            <span>SERVIÇO:</span>
+            <span>{{ serviceName() }}</span>
+          </div>
+          <div class="receipt-row">
+            <span>MÉTODO:</span>
+            <span>{{ paymentMethodLabel() }}</span>
+          </div>
+          @if (notes()) {
+            <div class="receipt-notes">Obs: {{ notes() }}</div>
+          }
+          <div class="receipt-divider">--------------------------------</div>
+          <div class="receipt-total-row">
+            <span>TOTAL PAGO:</span>
+            <span class="total-amount">{{ euros(amount()) }}</span>
+          </div>
+        </div>
+      } @else if (type() === 'sale' && sale(); as current) {
+        <div class="receipt-body">
+          <div class="receipt-row bold">
+            <span>VENDA:</span>
+            <span>{{ current.reference }}</span>
+          </div>
+          @if (patientName()) {
+            <div class="receipt-row">
+              <span>CLIENTE:</span>
+              <span>{{ patientName() }}</span>
+            </div>
+          }
+          <div class="receipt-divider">--------------------------------</div>
+          @for (line of current.lines; track line.articleId) {
+            <div class="receipt-notes">{{ line.name }}</div>
+            <div class="receipt-row">
+              <span>{{ line.quantity }} x {{ euros(line.unitPrice) }}</span>
+              <span>{{ euros(line.lineTotal) }}</span>
+            </div>
+          }
+          <div class="receipt-divider">--------------------------------</div>
+          <div class="receipt-row">
+            <span>MÉTODO:</span>
+            <span>{{ paymentMethodLabel() }}</span>
+          </div>
+          <div class="receipt-total-row">
+            <span>TOTAL:</span>
+            <span class="total-amount">{{ euros(amount()) }}</span>
+          </div>
+          <div class="receipt-notes">Preços com IVA incluído.</div>
+        </div>
+      } @else if ((type() === 'cash-summary' || type() === 'cash-close') && summary()) {
+        <div class="receipt-body">
+          @if (type() === 'cash-summary') {
+            <div class="receipt-title-center bold">*** RESUMO DE CAIXA ***</div>
+            <div class="receipt-notes">Este resumo não regista nem substitui o fecho de caixa.</div>
+          } @else {
+            <div class="receipt-title-center bold">*** FECHO DE CAIXA DIÁRIO ***</div>
+          }
+          <div class="receipt-divider">--------------------------------</div>
+          <div class="receipt-row">
+            <span>Fundo de maneio:</span>
+            <span>{{ euros(summary()!.totalFloat) }}</span>
+          </div>
+          <div class="receipt-row">
+            <span>Entradas Numerário:</span>
+            <span>{{ euros(summary()!.totalCashIncome) }}</span>
+          </div>
+          <div class="receipt-row">
+            <span>Multibanco / TPA:</span>
+            <span>{{ euros(summary()!.totalCardIncome) }}</span>
+          </div>
+          <div class="receipt-row">
+            <span>MB Way:</span>
+            <span>{{ euros(summary()!.totalMbWayIncome) }}</span>
+          </div>
+          <div class="receipt-row">
+            <span>Transferência:</span>
+            <span>{{ euros(summary()!.totalBankTransferIncome) }}</span>
+          </div>
+          <div class="receipt-row">
+            <span>Outros Recebimentos:</span>
+            <span>{{ euros(summary()!.totalOtherIncome) }}</span>
+          </div>
+          <div class="receipt-divider">--------------------------------</div>
+          <div class="receipt-row bold">
+            <span>TOTAL RECEBIDO:</span>
+            <span>{{ euros(summary()!.totalIncome) }}</span>
+          </div>
+          @if (summary()!.totalExpense > 0) {
+            <div class="receipt-row text-danger">
+              <span>Saídas / Despesas:</span>
+              <span>{{ euros(-summary()!.totalExpense) }}</span>
+            </div>
+          }
+          @if (summary()!.totalWithdrawal > 0) {
+            <div class="receipt-row text-danger">
+              <span>Sangrias / Retiradas:</span>
+              <span>{{ euros(-summary()!.totalWithdrawal) }}</span>
+            </div>
+          }
+          <div class="receipt-divider">================================</div>
+          <div class="receipt-total-row">
+            <span>SALDO GAVETA ESPERADO:</span>
+            <span class="total-amount">{{ euros(summary()!.expectedCashDrawer) }}</span>
+          </div>
+
+          @if (reconciliation(); as rec) {
+            <div class="receipt-divider mt-2">--------------------------------</div>
+            <div class="receipt-title-center bold">AUDITORIA / CONFERÊNCIA XD</div>
+            @if (rec.xdConnected) {
+              <div class="receipt-row">
+                <span>Total Faturado XD:</span>
+                <span>{{ euros(rec.xdTotal) }}</span>
+              </div>
+              <div class="receipt-row bold">
+                <span>Diferença:</span>
+                <span>{{ euros(rec.difference) }}</span>
+              </div>
+              @if (rec.difference === 0 && rec.xdConnected) {
+                <div class="receipt-notes bold text-center">[ CAIXA E XD RECONCILIADOS ]</div>
+              }
+            } @else {
+              <div class="receipt-notes">Faturação XD indisponível para conferência.</div>
+            }
+          }
+        </div>
+      }
+
+      <div class="receipt-footer">
+        <div class="receipt-divider">================================</div>
+        <div class="legal-notice">
+          ESTE DOCUMENTO NÃO SERVE DE FATURA<br />
+          Comprovativo operacional de conferência.<br />
+          Fatura fiscal emitida à parte.
+        </div>
+        <div class="receipt-divider">--------------------------------</div>
+        <div>{{ branding.name() }}</div>
+        <div>Obrigado pela preferência</div>
+        @if (bookingQr(); as qr) {
+          <div class="receipt-divider">--------------------------------</div>
+          <div class="receipt-qr-heading">Faça a sua próxima marcação</div>
+          <div class="receipt-qr">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              [attr.viewBox]="'0 0 ' + qr.dimension + ' ' + qr.dimension"
+              width="120"
+              height="120"
+              shape-rendering="crispEdges"
+              role="img"
+              aria-label="QR Code para marcação online"
+            >
+              <rect [attr.width]="qr.dimension" [attr.height]="qr.dimension" fill="white" />
+              <path [attr.d]="qr.path" fill="black" />
+            </svg>
+          </div>
+          <div class="receipt-qr-url">{{ qr.url }}</div>
+        }
+      </div>
+    </div>
+  </div>
+</gf-dialog>

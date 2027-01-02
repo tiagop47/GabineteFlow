@@ -5,5 +5,11 @@
   "trailingComma": "all",
   "endOfLine": "lf",
   "plugins": ["prettier-plugin-tailwindcss"],
-  "tailwindStylesheet": "./src/tailwind.css"
+  "tailwindStylesheet": "./src/tailwind.css",
+  "overrides": [
+    {
+      "files": "src/app/**/*.html",
+      "options": { "parser": "angular" }
+    }
+  ]
 }

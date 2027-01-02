@@ -12,55 +12,59 @@
       class="m-0 grid min-w-0 grid-cols-2 gap-4.5 border-0 p-0 compact:grid-cols-1"
       [disabled]="busy() || unknownOutcome()"
     >
-      @let practitionerInvalid = form.controls.practitionerId.touched &&
-      form.controls.practitionerId.invalid; @let titleInvalid = form.controls.title.touched &&
-      form.controls.title.invalid; @let notesInvalid = form.controls.notes.touched &&
-      form.controls.notes.invalid; @let diagnosisInvalid = form.controls.diagnosis.touched &&
-      form.controls.diagnosis.invalid; @let prescriptionInvalid = form.controls.prescription.touched
-      && form.controls.prescription.invalid; @let typeInvalid = form.controls.type.touched &&
-      form.controls.type.invalid; @if (!initialRecord() && canChoosePractitioner()) {
-      <div class="grid min-w-0 gap-1">
-        <label [attr.for]="domId('practitionerId')">Profissional de Saúde</label>
-        <select
-          [id]="domId('practitionerId')"
-          formControlName="practitionerId"
-          required
-          [attr.aria-invalid]="practitionerInvalid || null"
-          [attr.aria-describedby]="practitionerInvalid ? domId('practitionerId-error') : null"
-        >
-          @for (pr of practitioners(); track pr.id) {
-          <option [value]="pr.id">{{ pr.name }}</option>
-          }</select
-        >@if (practitionerInvalid) {
-        <span class="text-xs text-danger" [id]="domId('practitionerId-error')"
-          >{{ fieldError('practitionerId') }}</span
-        >
-        }
-      </div>
-      } @if (practitionersLoading()) {
-      <p class="col-span-full text-xs/copy font-normal text-muted" role="status">
-        A carregar profissionais…
-      </p>
+      @let practitionerInvalid =
+        form.controls.practitionerId.touched && form.controls.practitionerId.invalid;
+      @let titleInvalid = form.controls.title.touched && form.controls.title.invalid;
+      @let notesInvalid = form.controls.notes.touched && form.controls.notes.invalid;
+      @let diagnosisInvalid = form.controls.diagnosis.touched && form.controls.diagnosis.invalid;
+      @let prescriptionInvalid =
+        form.controls.prescription.touched && form.controls.prescription.invalid;
+      @let typeInvalid = form.controls.type.touched && form.controls.type.invalid;
+      @if (!initialRecord() && canChoosePractitioner()) {
+        <div class="grid min-w-0 gap-1">
+          <label [attr.for]="domId('practitionerId')">Profissional de Saúde</label>
+          <select
+            [id]="domId('practitionerId')"
+            formControlName="practitionerId"
+            required
+            [attr.aria-invalid]="practitionerInvalid || null"
+            [attr.aria-describedby]="practitionerInvalid ? domId('practitionerId-error') : null"
+          >
+            @for (pr of practitioners(); track pr.id) {
+              <option [value]="pr.id">{{ pr.name }}</option>
+            }
+          </select>
+          @if (practitionerInvalid) {
+            <span class="text-xs text-danger" [id]="domId('practitionerId-error')">{{
+              fieldError('practitionerId')
+            }}</span>
+          }
+        </div>
+      }
+      @if (practitionersLoading()) {
+        <p class="col-span-full text-xs/copy font-normal text-muted" role="status">
+          A carregar profissionais…
+        </p>
       } @else if (practitionersError()) {
-      <div class="col-span-full">
+        <div class="col-span-full">
+          <p
+            class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+            role="status"
+          >
+            Não foi possível carregar os profissionais. {{ practitionersError() }}
+          </p>
+          <button type="button" gfButton variant="secondary" (click)="loadPractitioners()">
+            Tentar novamente
+          </button>
+        </div>
+      } @else if (!initialRecord() && practitioners().length === 0) {
         <p
-          class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+          class="col-span-full my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
           role="status"
         >
-          Não foi possível carregar os profissionais. {{ practitionersError() }}
+          Não tem profissionais de saúde disponíveis para este registo. Peça ao líder para verificar
+          o acesso e o perfil antes de registar notas clínicas.
         </p>
-        <button type="button" gfButton variant="secondary" (click)="loadPractitioners()">
-          Tentar novamente
-        </button>
-      </div>
-      } @else if (!initialRecord() && practitioners().length === 0) {
-      <p
-        class="col-span-full my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
-        role="status"
-      >
-        Não tem profissionais de saúde disponíveis para este registo. Peça ao líder para verificar o
-        acesso e o perfil antes de registar notas clínicas.
-      </p>
       }
 
       <div
@@ -81,9 +85,9 @@
           <option value="TreatmentPlan">{{ typeLabels['TreatmentPlan'] }}</option>
         </select>
         @if (typeInvalid) {
-        <span class="text-xs text-danger" [id]="domId('type-error')"
-          >Escolha o tipo de registo.</span
-        >
+          <span class="text-xs text-danger" [id]="domId('type-error')"
+            >Escolha o tipo de registo.</span
+          >
         }
       </div>
 
@@ -97,10 +101,11 @@
           required
           [attr.aria-invalid]="titleInvalid || null"
           [attr.aria-describedby]="titleInvalid ? domId('title-error') : null"
-        />@if (titleInvalid) {
-        <span class="text-xs text-danger" [id]="domId('title-error')"
-          >{{ fieldError('title') }}</span
-        >
+        />
+        @if (titleInvalid) {
+          <span class="text-xs text-danger" [id]="domId('title-error')">{{
+            fieldError('title')
+          }}</span>
         }
       </div>
 
@@ -115,11 +120,11 @@
           required
           [attr.aria-invalid]="notesInvalid || null"
           [attr.aria-describedby]="notesInvalid ? domId('notes-error') : null"
-        ></textarea
-        >@if (notesInvalid) {
-        <span class="text-xs text-danger" [id]="domId('notes-error')"
-          >{{ fieldError('notes') }}</span
-        >
+        ></textarea>
+        @if (notesInvalid) {
+          <span class="text-xs text-danger" [id]="domId('notes-error')">{{
+            fieldError('notes')
+          }}</span>
         }
       </div>
 
@@ -135,10 +140,11 @@
           maxlength="250"
           [attr.aria-invalid]="diagnosisInvalid || null"
           [attr.aria-describedby]="diagnosisInvalid ? domId('diagnosis-error') : null"
-        />@if (diagnosisInvalid) {
-        <span class="text-xs text-danger" [id]="domId('diagnosis-error')"
-          >{{ fieldError('diagnosis') }}</span
-        >
+        />
+        @if (diagnosisInvalid) {
+          <span class="text-xs text-danger" [id]="domId('diagnosis-error')">{{
+            fieldError('diagnosis')
+          }}</span>
         }
       </div>
 
@@ -155,11 +161,11 @@
           maxlength="1000"
           [attr.aria-invalid]="prescriptionInvalid || null"
           [attr.aria-describedby]="prescriptionInvalid ? domId('prescription-error') : null"
-        ></textarea
-        >@if (prescriptionInvalid) {
-        <span class="text-xs text-danger" [id]="domId('prescription-error')"
-          >{{ fieldError('prescription') }}</span
-        >
+        ></textarea>
+        @if (prescriptionInvalid) {
+          <span class="text-xs text-danger" [id]="domId('prescription-error')">{{
+            fieldError('prescription')
+          }}</span>
         }
       </div>
 
@@ -177,59 +183,65 @@
     </fieldset>
 
     @if (conflict(); as latest) {
-    <div class="conflict wrap-anywhere" role="status">
-      <p>
-        <strong>Este registo foi alterado por outra pessoa</strong> depois de o ter aberto. As suas
-        alterações continuam aqui; escolha com que versão quer ficar.
-      </p>
-      <details>
-        <summary>Ver a versão guardada no servidor (versão {{ latest.version }})</summary>
-        <p><strong>{{ latest.title }}</strong></p>
-        <p class="pre-wrap">{{ latest.notes }}</p>
-        @if (latest.diagnosis) {
+      <div class="conflict wrap-anywhere" role="status">
         <p>
-          <span class="text-xs/copy font-normal text-muted">Diagnóstico:</span> {{ latest.diagnosis
-          }}
+          <strong>Este registo foi alterado por outra pessoa</strong> depois de o ter aberto. As
+          suas alterações continuam aqui; escolha com que versão quer ficar.
         </p>
-        } @if (latest.prescription) {
+        <details>
+          <summary>Ver a versão guardada no servidor (versão {{ latest.version }})</summary>
+          <p>
+            <strong>{{ latest.title }}</strong>
+          </p>
+          <p class="pre-wrap">{{ latest.notes }}</p>
+          @if (latest.diagnosis) {
+            <p>
+              <span class="text-xs/copy font-normal text-muted">Diagnóstico:</span>
+              {{ latest.diagnosis }}
+            </p>
+          }
+          @if (latest.prescription) {
+            <p>
+              <span class="text-xs/copy font-normal text-muted">Prescrição:</span>
+              {{ latest.prescription }}
+            </p>
+          }
+        </details>
+      </div>
+    }
+    @if (keptDraft()) {
+      <div class="notice" role="status">
         <p>
-          <span class="text-xs/copy font-normal text-muted">Prescrição:</span> {{
-          latest.prescription }}
+          Está a ver a versão guardada no servidor. O seu rascunho está conservado nesta janela até
+          fechar o editor.
         </p>
-        }
-      </details>
-    </div>
-    } @if (keptDraft()) {
-    <div class="notice" role="status">
-      <p>
-        Está a ver a versão guardada no servidor. O seu rascunho está conservado nesta janela até
-        fechar o editor.
-      </p>
-      <button
-        type="button"
-        gfButton
-        variant="secondary"
-        [disabled]="busy()"
-        (click)="restoreDraft()"
+        <button
+          type="button"
+          gfButton
+          variant="secondary"
+          [disabled]="busy()"
+          (click)="restoreDraft()"
+        >
+          Voltar ao meu rascunho
+        </button>
+      </div>
+    }
+    @if (unknownOutcome()) {
+      <p
+        class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+        [attr.role]="error() ? null : 'alert'"
       >
-        Voltar ao meu rascunho
-      </button>
-    </div>
-    } @if (unknownOutcome()) {
-    <p
-      class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
-      [attr.role]="error() ? null : 'alert'"
-    >
-      A resposta do gabinete não chegou. O registo pode ter sido guardado. Repita o mesmo pedido
-      para confirmar ou concluir a gravação.
-    </p>
-    } @if (error()) {
-    <p
-      class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
-      role="alert"
-    >
-      {{ error() }}
-    </p>
+        A resposta do gabinete não chegou. O registo pode ter sido guardado. Repita o mesmo pedido
+        para confirmar ou concluir a gravação.
+      </p>
+    }
+    @if (error()) {
+      <p
+        class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+        role="alert"
+      >
+        {{ error() }}
+      </p>
     }
 
     <div
@@ -245,15 +257,15 @@
         Cancelar
       </button>
       @if (conflict()) {
-      <button
-        type="button"
-        gfButton
-        variant="secondary"
-        [disabled]="busy()"
-        (click)="useServerVersion()"
-      >
-        Usar a versão do servidor
-      </button>
+        <button
+          type="button"
+          gfButton
+          variant="secondary"
+          [disabled]="busy()"
+          (click)="useServerVersion()"
+        >
+          Usar a versão do servidor
+        </button>
       }
       <button
         type="submit"
@@ -269,22 +281,25 @@
   </form>
 
   @if (closing()) {
-  <gf-dialog title="Descartar este registo?" [busy]="busy()" (closed)="closing.set(false)">
-    <p class="m-0">
-      @if (unknownOutcome()) { O registo pode ter sido guardado e ainda não foi confirmado. Ao
-      fechar, perde a possibilidade de o verificar aqui. } @else { O texto que introduziu ainda não
-      foi guardado e será perdido. }
-    </p>
-    <div
-      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
-      <button type="button" gfButton variant="secondary" (click)="closing.set(false)">
-        Continuar a editar
-      </button>
-      <button type="button" gfButton variant="danger" (click)="discardAndClose()">
-        Descartar e fechar
-      </button>
-    </div>
-  </gf-dialog>
+    <gf-dialog title="Descartar este registo?" [busy]="busy()" (closed)="closing.set(false)">
+      <p class="m-0">
+        @if (unknownOutcome()) {
+          O registo pode ter sido guardado e ainda não foi confirmado. Ao fechar, perde a
+          possibilidade de o verificar aqui.
+        } @else {
+          O texto que introduziu ainda não foi guardado e será perdido.
+        }
+      </p>
+      <div
+        class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+      >
+        <button type="button" gfButton variant="secondary" (click)="closing.set(false)">
+          Continuar a editar
+        </button>
+        <button type="button" gfButton variant="danger" (click)="discardAndClose()">
+          Descartar e fechar
+        </button>
+      </div>
+    </gf-dialog>
   }
 </gf-dialog>

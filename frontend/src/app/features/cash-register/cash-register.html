@@ -55,9 +55,9 @@
           <gf-icon name="printer" /> Imprimir resumo do dia
         </button>
         @if (loadError() && summary()) {
-        <p id="cash-print-disabled-note" class="m-0 px-3 pt-1 pb-0.5 text-xs text-muted">
-          Atualize os movimentos para imprimir o resumo.
-        </p>
+          <p id="cash-print-disabled-note" class="m-0 px-3 pt-1 pb-0.5 text-xs text-muted">
+            Atualize os movimentos para imprimir o resumo.
+          </p>
         }
       </div>
     </div>
@@ -86,62 +86,49 @@
 </div>
 
 @if (openingReadFailed()) {
-<div class="opening-banner">
-  <gf-alert tone="warning">Não foi possível verificar a abertura da caixa.</gf-alert>
-  <button gfButton variant="secondary" [disabled]="openingLoading()" (click)="loadOpening()">
-    {{ openingLoading() ? 'A verificar…' : 'Verificar abertura novamente' }}
-  </button>
-</div>
-} @if (opening(); as status) { @if (!status.opened && selectedDate() === status.date) {
-<div class="opening-banner" role="status">
-  <span>
-    A caixa de hoje ainda não foi aberta. @if (status.lastCloseDate && status.suggestedAmount !==
-    null && status.suggestedAmount !== undefined) { O último fecho contou {{
-    euros(status.suggestedAmount) }}. }
-  </span>
-  <button type="button" gfButton variant="primary" (click)="startOpening(status)">
-    Abrir caixa
-  </button>
-</div>
-} @if (status.opened && status.difference !== null && status.difference !== undefined &&
-status.difference !== 0 && selectedDate() === status.date) {
-<gf-alert tone="warning" class="mb-4">
-  A abertura de hoje difere {{ euros(status.difference) }} do último fecho.
-</gf-alert>
-} } @if (movementRecoveryUnreadable()) {
-<div class="mb-4 flex flex-wrap items-center gap-3" role="alert">
-  <gf-alert tone="danger" class="min-w-0 flex-1">
-    Não foi possível ler um movimento de caixa pendente. Descarte-o antes de registar outro
-    movimento manual.
-  </gf-alert>
-  <button
-    type="button"
-    gfButton
-    variant="quiet"
-    [disabled]="busy()"
-    (click)="requestDiscardPendingMovement()"
-  >
-    Descartar
-  </button>
-</div>
-} @else if (pendingMovement(); as pending) {
-<div class="mb-4 flex flex-wrap items-center gap-3" role="status">
-  <gf-alert tone="warning" class="min-w-0 flex-1 wrap-anywhere">
-    Ficou um movimento manual por confirmar ({{ movementTypeLabels[pending.body.type] }} · {{
-    euros(pending.body.amount) }} · {{ pending.body.description }}). Repita com a mesma chave para
-    recuperar o registo sem o duplicar.
-  </gf-alert>
-  <div class="flex flex-wrap gap-2">
-    <button
-      type="button"
-      gfButton
-      variant="secondary"
-      [disabled]="busy()"
-      [attr.aria-busy]="busy()"
-      (click)="retryPendingMovement()"
-    >
-      {{ busy() ? 'A repetir…' : 'Repetir movimento' }}
+  <div class="opening-banner">
+    <gf-alert tone="warning">Não foi possível verificar a abertura da caixa.</gf-alert>
+    <button gfButton variant="secondary" [disabled]="openingLoading()" (click)="loadOpening()">
+      {{ openingLoading() ? 'A verificar…' : 'Verificar abertura novamente' }}
     </button>
+  </div>
+}
+@if (opening(); as status) {
+  @if (!status.opened && selectedDate() === status.date) {
+    <div class="opening-banner" role="status">
+      <span>
+        A caixa de hoje ainda não foi aberta.
+        @if (
+          status.lastCloseDate &&
+          status.suggestedAmount !== null &&
+          status.suggestedAmount !== undefined
+        ) {
+          O último fecho contou {{ euros(status.suggestedAmount) }}.
+        }
+      </span>
+      <button type="button" gfButton variant="primary" (click)="startOpening(status)">
+        Abrir caixa
+      </button>
+    </div>
+  }
+  @if (
+    status.opened &&
+    status.difference !== null &&
+    status.difference !== undefined &&
+    status.difference !== 0 &&
+    selectedDate() === status.date
+  ) {
+    <gf-alert tone="warning" class="mb-4">
+      A abertura de hoje difere {{ euros(status.difference) }} do último fecho.
+    </gf-alert>
+  }
+}
+@if (movementRecoveryUnreadable()) {
+  <div class="mb-4 flex flex-wrap items-center gap-3" role="alert">
+    <gf-alert tone="danger" class="min-w-0 flex-1">
+      Não foi possível ler um movimento de caixa pendente. Descarte-o antes de registar outro
+      movimento manual.
+    </gf-alert>
     <button
       type="button"
       gfButton
@@ -152,472 +139,24 @@ status.difference !== 0 && selectedDate() === status.date) {
       Descartar
     </button>
   </div>
-</div>
-} @if (recoveryError(); as failure) {
-<gf-alert tone="danger" class="mb-4">{{ failure }}</gf-alert>
-} @if (notice()) {
-<gf-alert tone="success" class="mb-4">{{ notice() }}</gf-alert>
-} @if (openingDayNotice()) {
-<gf-alert tone="warning" class="mb-4">{{ openingDayNotice() }}</gf-alert>
-} @if (loadError(); as failure) {
-<div class="mb-4 flex flex-wrap items-center gap-3">
-  <gf-alert [tone]="summary() ? 'warning' : 'danger'" class="min-w-0 flex-1">
-    @if (summary()) { Os valores apresentados estão desatualizados. } {{ failure }}
-  </gf-alert>
-  <button
-    type="button"
-    gfButton
-    variant="secondary"
-    [disabled]="loading()"
-    [attr.aria-busy]="loading()"
-    (click)="loadData()"
-  >
-    {{ loading() ? 'A atualizar…' : 'Tentar novamente' }}
-  </button>
-</div>
-} @if (loading() && summary()) {
-<p class="mb-2 text-sm text-muted" role="status">A atualizar movimentos de caixa…</p>
-} @if (loading() && !summary()) {
-<p class="sr-only" role="status">A carregar movimentos de caixa.</p>
-<div aria-hidden="true">
-  <div class="cash-kpis mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-    <div gfCard class="col-span-2 p-4 lg:col-span-1">
-      <gf-skeleton width="half" />
-      <gf-skeleton class="mt-3" />
-      <gf-skeleton class="mt-3" width="quarter" />
-    </div>
-    <div gfCard class="p-4">
-      <gf-skeleton width="half" />
-      <gf-skeleton class="mt-3" width="three-quarters" />
-    </div>
-    <div gfCard class="p-4">
-      <gf-skeleton width="half" />
-      <gf-skeleton class="mt-3" width="three-quarters" />
-    </div>
-    <div gfCard class="col-span-2 p-4 lg:col-span-1">
-      <gf-skeleton width="half" />
-      <gf-skeleton class="mt-3" width="three-quarters" />
-    </div>
-  </div>
-  <div
-    gfCard
-    class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
-  >
-    <gf-skeleton width="quarter" />
-    <gf-skeleton class="mt-4" />
-    <gf-skeleton class="mt-2" />
-    <gf-skeleton class="mt-2" width="three-quarters" />
-  </div>
-</div>
-} @else if (summary(); as sum) {
-<!-- KPI Dashboard Grid -->
-<div class="cash-kpis mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-  <div gfCard class="cash-kpi-hero col-span-2 p-4 lg:col-span-1">
-    <p class="m-0 text-sm font-medium text-muted">Saldo esperado na gaveta</p>
-    <p class="mt-1 mb-0 text-3xl font-semibold text-brand-700 tabular-nums">
-      {{ euros(sum.expectedCashDrawer) }}
-    </p>
-    <p class="mt-1 mb-0 text-xs text-muted">Valor físico que deve estar na gaveta</p>
-  </div>
-
-  <div gfCard class="p-4">
-    <p class="m-0 text-sm text-muted">Fundo de maneio</p>
-    <p class="mt-1 mb-0 text-xl font-semibold tabular-nums">{{ euros(sum.totalFloat) }}</p>
-    <p class="mt-1 mb-0 text-xs text-muted">Abertura de caixa do dia</p>
-  </div>
-
-  <div gfCard class="p-4">
-    <p class="m-0 text-sm text-muted">Total de entradas</p>
-    <p class="mt-1 mb-0 text-xl font-semibold text-success tabular-nums">
-      {{ euros(sum.totalIncome) }}
-    </p>
-    <p class="mt-1 mb-0 text-xs text-muted">
-      Numerário: {{ euros(sum.totalCashIncome) }} · TPA: {{ euros(sum.totalCardIncome) }} · MB Way:
-      {{ euros(sum.totalMbWayIncome) }}
-    </p>
-  </div>
-
-  <div gfCard class="col-span-2 p-4 lg:col-span-1">
-    <p class="m-0 text-sm text-muted">Saídas e sangrias</p>
-    <p class="mt-1 mb-0 text-xl font-semibold text-danger tabular-nums">
-      {{ euros(sum.totalExpense + sum.totalWithdrawal) }}
-    </p>
-    <p class="mt-1 mb-0 text-xs text-muted">
-      Despesas: {{ euros(sum.totalExpense) }} · Sangrias: {{ euros(sum.totalWithdrawal) }}
-    </p>
-  </div>
-</div>
-
-<!-- Tabs Navigation -->
-<div class="tabs-header" role="tablist" aria-label="Secções da caixa">
-  <button
-    type="button"
-    role="tab"
-    class="tab-button"
-    (keydown)="navigateTabs($event, movementsTab, reconciliationTab)"
-    #movementsTab
-    id="movements-tab"
-    aria-controls="movements-panel"
-    [attr.tabindex]="activeTab() === 'movements' ? 0 : -1"
-    [class.active]="activeTab() === 'movements'"
-    [attr.aria-selected]="activeTab() === 'movements'"
-    (click)="selectTab('movements')"
-  >
-    Movimentos do dia ({{ sum.movements.length }})
-  </button>
-  <button
-    type="button"
-    role="tab"
-    class="tab-button"
-    (keydown)="navigateTabs($event, movementsTab, reconciliationTab)"
-    #reconciliationTab
-    id="reconciliation-tab"
-    aria-controls="reconciliation-panel"
-    [attr.tabindex]="activeTab() === 'reconciliation' ? 0 : -1"
-    [class.active]="activeTab() === 'reconciliation'"
-    [attr.aria-selected]="activeTab() === 'reconciliation'"
-    (click)="selectTab('reconciliation')"
-  >
-    Comparação com o XD
-  </button>
-</div>
-
-<!-- Tab 1: Movements Table -->
-<div
-  id="movements-panel"
-  role="tabpanel"
-  aria-labelledby="movements-tab"
-  [hidden]="activeTab() !== 'movements'"
-  tabindex="0"
->
-  @if (activeTab() === 'movements') {
-  <div
-    gfCard
-    class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
-  >
-    @if (sum.movements.length === 0) {
-    <gf-empty-state title="Nenhum movimento de caixa neste dia">
+} @else if (pendingMovement(); as pending) {
+  <div class="mb-4 flex flex-wrap items-center gap-3" role="status">
+    <gf-alert tone="warning" class="min-w-0 flex-1 wrap-anywhere">
+      Ficou um movimento manual por confirmar ({{ movementTypeLabels[pending.body.type] }} ·
+      {{ euros(pending.body.amount) }} · {{ pending.body.description }}). Repita com a mesma chave
+      para recuperar o registo sem o duplicar.
+    </gf-alert>
+    <div class="flex flex-wrap gap-2">
       <button
         type="button"
         gfButton
         variant="secondary"
-        class="mt-4"
-        [disabled]="movementRecoveryUnreadable()"
-        (click)="openManualModal()"
+        [disabled]="busy()"
+        [attr.aria-busy]="busy()"
+        (click)="retryPendingMovement()"
       >
-        <gf-icon name="plus" /> Registar o primeiro movimento
+        {{ busy() ? 'A repetir…' : 'Repetir movimento' }}
       </button>
-    </gf-empty-state>
-    } @else {
-    <div class="table-responsive">
-      <table gfTable class="table-cards">
-        <thead>
-          <tr>
-            <th>Hora</th>
-            <th>Tipo</th>
-            <th>Descrição / cliente</th>
-            <th>Registado por</th>
-            <th class="text-right">Valor</th>
-            <th class="text-center">Ações</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (m of movementPages.items(); track m.id) {
-          <tr>
-            <td data-label="Hora" class="tabular-nums">{{ movementTime(m.createdAt) }}</td>
-            <td data-label="Tipo">
-              <!-- One wrapper keeps the method under the badge in the phone card grid. -->
-              <div>
-                <gf-badge [tone]="movementTone(m.type)">{{ movementTypeLabels[m.type] }}</gf-badge>
-                <div class="mt-1 text-xs text-muted">{{ paymentMethodLabels[m.method] }}</div>
-              </div>
-            </td>
-            <td data-label="Descrição">
-              <div>
-                @if (m.patientName) {
-                <strong>{{ m.patientName }}</strong>
-                @if (m.description) {
-                <br /><small class="text-sm text-muted">{{ m.description }}</small>
-                } } @else { {{ m.description || '—' }} }
-              </div>
-            </td>
-            <td data-label="Registado por">{{ session.operatorName(m.createdBy) }}</td>
-            <td class="text-right" data-label="Valor">
-              <span
-                class="tabular-nums"
-                [class.amount-income]="m.type === 'Income' || m.type === 'Float'"
-                [class.amount-expense]="m.type === 'Expense' || m.type === 'Withdrawal'"
-              >
-                {{ (m.type === 'Expense' || m.type === 'Withdrawal' ? '-' : '+') }}{{
-                euros(m.amount) }}
-              </span>
-            </td>
-            <td class="text-center" data-label="Ações">
-              @if (m.type === 'Income') {
-              <button
-                type="button"
-                gfButton
-                variant="quiet"
-                title="Imprimir talão"
-                aria-label="Imprimir talão"
-                (click)="printMovementReceipt(m)"
-              >
-                <gf-icon name="printer" />
-              </button>
-              }
-            </td>
-          </tr>
-          }
-        </tbody>
-      </table>
-      <gf-list-pages [list]="movementPages" label="Páginas de movimentos" />
-    </div>
-    }
-  </div>
-  }
-</div>
-
-<!-- Tab 2: XD Reconciliation -->
-<div
-  id="reconciliation-panel"
-  role="tabpanel"
-  aria-labelledby="reconciliation-tab"
-  [hidden]="activeTab() !== 'reconciliation'"
-  tabindex="0"
->
-  @if (activeTab() === 'reconciliation') { @if (reconLoading() && reconciliation()) {
-  <p class="mb-2 text-sm text-muted" role="status">A atualizar a comparação com o XD…</p>
-  } @if (reconLoading() && !reconciliation()) {
-  <p class="sr-only" role="status">A consultar a faturação do XD.</p>
-  <div
-    gfCard
-    class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
-    aria-hidden="true"
-  >
-    <gf-skeleton width="quarter" />
-    <gf-skeleton class="mt-4" width="three-quarters" />
-    <gf-skeleton class="mt-2" width="three-quarters" />
-    <gf-skeleton class="mt-2" width="half" />
-  </div>
-  } @if (reconError()) {
-  <div class="mb-4 flex flex-wrap items-center gap-3">
-    <gf-alert [tone]="reconciliation() ? 'warning' : 'danger'" class="min-w-0 flex-1">
-      @if (reconciliation()) { A comparação com o XD está desatualizada. } {{ reconError() }}
-    </gf-alert>
-    <button
-      type="button"
-      gfButton
-      variant="secondary"
-      [disabled]="reconLoading()"
-      [attr.aria-busy]="reconLoading()"
-      (click)="loadReconciliation()"
-    >
-      {{ reconLoading() ? 'A atualizar…' : 'Tentar novamente' }}
-    </button>
-  </div>
-  } @if (reconciliation(); as rec) {
-  <div class="flex flex-col gap-6">
-    <div gfCard class="border-l-4 border-info p-4">
-      <p class="m-0 text-sm text-muted">Conferência com o XD</p>
-      <p class="mt-1 mb-0 text-2xl font-semibold text-brand-700 tabular-nums">
-        {{ rec.xdConnected ? euros(rec.xdTotal) : 'Indisponível' }}
-      </p>
-      <p class="mt-1 mb-0 text-xs text-muted">Documentos emitidos no XD</p>
-      @if (!rec.xdConnected) {
-      <gf-badge tone="warning">XD sem ligação</gf-badge>
-      } @else if (rec.difference === 0) {
-      <gf-badge tone="success">Sem diferenças</gf-badge>
-      } @else {
-      <gf-badge tone="danger"> Diferença: {{ euros(rec.difference) }} </gf-badge>
-      }
-    </div>
-    <div class="reconciliation-grid">
-      @let local = rec.gabineteSummary;
-      <div class="rec-box">
-        <h4>Registado no GabineteFlow</h4>
-        <div class="rec-row">
-          <span>Fundo de maneio:</span>
-          <span class="tabular-nums">{{ euros(local.totalFloat) }}</span>
-        </div>
-        <div class="rec-row">
-          <span>Entradas em numerário:</span>
-          <span class="tabular-nums">{{ euros(local.totalCashIncome) }}</span>
-        </div>
-        <div class="rec-row">
-          <span>Multibanco / TPA:</span>
-          <span class="tabular-nums">{{ euros(local.totalCardIncome) }}</span>
-        </div>
-        <div class="rec-row">
-          <span>MB Way:</span>
-          <span class="tabular-nums">{{ euros(local.totalMbWayIncome) }}</span>
-        </div>
-        <div class="rec-row">
-          <span>Transferências e outros:</span>
-          <span class="tabular-nums"
-            >{{ euros(local.totalBankTransferIncome + local.totalOtherIncome) }}</span
-          >
-        </div>
-        <div class="rec-row bold">
-          <span>Total de entradas registadas:</span>
-          <span class="tabular-nums">{{ euros(local.totalIncome) }}</span>
-        </div>
-      </div>
-
-      <div class="rec-box">
-        <h4>Faturação no XD</h4>
-        @if (!rec.xdConnected) {
-        <gf-alert tone="warning">O XD não está disponível para consulta.</gf-alert>
-        } @else { @if (rec.xdTotalsByMethod.length === 0) {
-        <p class="text-sm/copy text-muted">
-          Nenhum documento faturado encontrado no XD para esta data.
-        </p>
-        } @else { @for (method of rec.xdTotalsByMethod; track method.methodName) {
-        <div class="rec-row">
-          <span>{{ method.methodName }}:</span>
-          <span class="tabular-nums">{{ euros(method.total) }}</span>
-        </div>
-        } }
-        <div class="rec-row bold">
-          <span>Total faturado no XD:</span>
-          <span class="tabular-nums">{{ euros(rec.xdTotal) }}</span>
-        </div>
-        @if (rec.xdTotalsByEmployee && rec.xdTotalsByEmployee.length > 0) {
-        <div class="mt-4 border-t border-dashed border-line pt-2.5">
-          <h5 class="m-0 mb-2 text-xs text-muted">Faturação por colaborador (XD)</h5>
-          @for (emp of rec.xdTotalsByEmployee; track emp.employeeId) {
-          <div class="rec-row">
-            <span>{{ emp.employeeName }}:</span>
-            <span class="tabular-nums">{{ euros(emp.total) }}</span>
-          </div>
-          }
-        </div>
-        } }
-      </div>
-    </div>
-
-    <div class="rec-box">
-      <h4>Diferenças</h4>
-      <div class="rec-row">
-        <span>Total recebido no GabineteFlow:</span>
-        <span class="tabular-nums">{{ euros(rec.gabineteSummary.totalIncome) }}</span>
-      </div>
-      @if (rec.xdConnected) {
-      <div class="rec-row">
-        <span>Total faturado no XD:</span>
-        <span class="tabular-nums">{{ euros(rec.xdTotal) }}</span>
-      </div>
-      <div
-        class="rec-row bold"
-        [class.text-danger]="rec.difference !== 0"
-        [class.text-success]="rec.difference === 0"
-      >
-        <span>Diferença por conferir:</span>
-        <span class="tabular-nums">{{ euros(rec.difference) }}</span>
-      </div>
-      } @else {
-      <gf-alert tone="warning"
-        >Não foi possível consultar a faturação do XD. A comparação está indisponível.</gf-alert
-      >
-      }
-
-      <p class="mt-4 text-sm leading-snug text-muted">
-        Este comparativo apresenta os recebimentos registados no GabineteFlow e os totais obtidos do
-        XD para o mesmo dia. A confirmação de cada diferença exige conferir os documentos e os
-        pagamentos correspondentes. O GabineteFlow não emite faturas; a faturação é feita no XD.
-      </p>
-    </div>
-  </div>
-  } }
-</div>
-}
-
-<!-- Manual Movement Dialog -->
-@if (showManualModal()) {
-<gf-dialog title="Registar movimento de caixa" [busy]="busy()" (closed)="requestCloseManualModal()">
-  <form [formGroup]="manualForm" (ngSubmit)="submitManualMovement()">
-    <fieldset class="m-0 min-w-0 border-0 p-0" [disabled]="busy() || !!pendingMovement()">
-      <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
-        <label>
-          Tipo de movimento
-          <select gfField formControlName="type" required>
-            @for (opt of movementTypeOptions; track opt.value) {
-            <option [value]="opt.value">{{ opt.label }}</option>
-            }
-          </select>
-        </label>
-
-        <label>
-          Método de pagamento
-          <select gfField formControlName="paymentMethod" required>
-            @for (opt of paymentMethodOptions; track opt.value) {
-            <option [value]="opt.value">{{ opt.label }}</option>
-            }
-          </select>
-        </label>
-      </div>
-
-      <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
-        @let amount = manualForm.controls.amount; @let amountInvalid = amount.touched &&
-        amount.invalid;
-        <div>
-          <label>
-            Valor (€)
-            <input
-              gfField
-              type="number"
-              inputmode="decimal"
-              step="0.01"
-              min="0.01"
-              formControlName="amount"
-              required
-              [attr.aria-invalid]="amountInvalid ? 'true' : null"
-              [attr.aria-describedby]="amountInvalid ? 'cash-movement-amount-error' : null"
-            />
-          </label>
-          @if (amountInvalid) {
-          <p id="cash-movement-amount-error" class="mt-1 text-xs/copy text-danger" role="alert">
-            Preencha um valor válido superior a zero.
-          </p>
-          }
-        </div>
-
-        @let notes = manualForm.controls.notes; @let notesInvalid = notes.touched && notes.invalid;
-        <div>
-          <label>
-            Descrição ou motivo
-            <input
-              gfField
-              type="text"
-              formControlName="notes"
-              placeholder="Ex.: pagamento de marcação, compra de material, trocos"
-              maxlength="200"
-              required
-              [attr.aria-invalid]="notesInvalid ? 'true' : null"
-              [attr.aria-describedby]="notesInvalid ? 'cash-movement-notes-error' : 'cash-movement-notes-limit'"
-            />
-          </label>
-          @if (notesInvalid) {
-          <p id="cash-movement-notes-error" class="mt-1 text-xs/copy text-danger">
-            {{ notes.hasError('maxlength') ? 'A descrição deve ter até 200 caracteres.' : 'Indique a
-            descrição ou motivo.' }}
-          </p>
-          } @else {
-          <p id="cash-movement-notes-limit" class="mt-1 text-xs/copy font-normal text-muted">
-            Até 200 caracteres.
-          </p>
-          }
-        </div>
-      </div>
-    </fieldset>
-
-    @if (movementError()) {
-    <gf-alert tone="danger">{{ movementError() }}</gf-alert>
-    }
-
-    <div
-      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
-      @if (pendingMovement()) {
       <button
         type="button"
         gfButton
@@ -627,250 +166,781 @@ status.difference !== 0 && selectedDate() === status.date) {
       >
         Descartar
       </button>
+    </div>
+  </div>
+}
+@if (recoveryError(); as failure) {
+  <gf-alert tone="danger" class="mb-4">{{ failure }}</gf-alert>
+}
+@if (notice()) {
+  <gf-alert tone="success" class="mb-4">{{ notice() }}</gf-alert>
+}
+@if (openingDayNotice()) {
+  <gf-alert tone="warning" class="mb-4">{{ openingDayNotice() }}</gf-alert>
+}
+@if (loadError(); as failure) {
+  <div class="mb-4 flex flex-wrap items-center gap-3">
+    <gf-alert [tone]="summary() ? 'warning' : 'danger'" class="min-w-0 flex-1">
+      @if (summary()) {
+        Os valores apresentados estão desatualizados.
       }
-      <button
-        type="button"
-        gfButton
-        variant="secondary"
-        [disabled]="busy()"
-        (click)="requestCloseManualModal()"
-      >
-        Cancelar
-      </button>
-      <button
-        type="submit"
-        gfButton
-        variant="primary"
-        [disabled]="busy() || (!pendingMovement() && manualForm.invalid)"
-      >
-        {{ busy() ? 'A registar…' : pendingMovement() ? 'Repetir movimento' : 'Registar movimento'
-        }}
-      </button>
-    </div>
-  </form>
-  @if (confirmManualDiscard()) {
-  <gf-dialog
-    title="Descartar movimento?"
-    [busy]="busy()"
-    (closed)="confirmManualDiscard.set(false)"
-  >
-    <p class="m-0">Os dados do movimento ainda não foram guardados e serão perdidos.</p>
-    <div
-      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
-      <button
-        gfButton
-        variant="secondary"
-        type="button"
-        [disabled]="busy()"
-        (click)="confirmManualDiscard.set(false)"
-      >
-        Continuar a editar
-      </button>
-      <button
-        gfButton
-        variant="danger"
-        type="button"
-        [disabled]="busy()"
-        (click)="discardManualModal()"
-      >
-        Descartar e fechar
-      </button>
-    </div>
-  </gf-dialog>
-  }
-</gf-dialog>
-} @if (showOpening() && opening(); as status) {
-<gf-dialog title="Abrir caixa" [busy]="busy()" (closed)="requestCloseOpening()">
-  @if (status.opened) {
-  <gf-alert tone="success">
-    A caixa já está aberta. @if (status.openedAmount !== null && status.openedAmount !== undefined)
-    { Valor registado: {{ euros(status.openedAmount) }}. } @else { A abertura foi registada como
-    fundo de caixa. }
-  </gf-alert>
-  <div
-    class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-  >
-    <button
-      type="button"
-      gfButton
-      variant="secondary"
-      [disabled]="busy()"
-      (click)="requestCloseOpening()"
-    >
-      Fechar
-    </button>
-  </div>
-  } @else {
-  <form (ngSubmit)="confirmOpening()">
-    <p>Dia da caixa: {{ dateLabel(status.date) }}.</p>
-    @if (status.lastCloseDate) { @if (status.suggestedAmount !== null && status.suggestedAmount !==
-    undefined) {
-    <p>
-      Último fecho, a {{ dateLabel(status.lastCloseDate) }}: contados {{
-      euros(status.suggestedAmount) }}.
-    </p>
-    } } @else {
-    <p>Ainda não há nenhum fecho anterior. Indique o dinheiro que está na gaveta.</p>
-    } @if (status.movementsSinceLastClose) {
-    <gf-alert tone="warning" class="mb-4">
-      Houve movimentos em numerário em dias sem fecho. Conte a gaveta antes de confirmar.
+      {{ failure }}
     </gf-alert>
-    }
-    <label>
-      Dinheiro na gaveta (€)
-      <input
-        gfField
-        type="number"
-        step="0.01"
-        min="0"
-        inputmode="decimal"
-        max="999999.99"
-        required
-        [disabled]="busy()"
-        [value]="openingAmount() ?? ''"
-        [attr.aria-invalid]="openingFieldError() ? 'true' : null"
-        [attr.aria-describedby]="openingFieldError() ? 'cash-opening-field-error' : null"
-        (input)="updateOpeningAmount($any($event.target))"
-      />
-    </label>
-    @if (openingFieldError(); as failure) {
-    <p id="cash-opening-field-error" class="text-xs/copy text-danger" role="alert">{{ failure }}</p>
-    } @if (openingDifference(status)) {
-    <p class="mt-3 text-sm text-muted" role="status">
-      Diferença para o último fecho: {{ euros(openingDifference(status)) }}. Fica registada.
-    </p>
-    } @if (openingError()) {
-    <gf-alert tone="danger" class="mt-4">{{ openingError() }}</gf-alert>
-    }
-    <div
-      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
-      <button
-        type="button"
-        gfButton
-        variant="secondary"
-        [disabled]="busy()"
-        (click)="requestCloseOpening()"
-      >
-        Cancelar
-      </button>
-      <button
-        type="submit"
-        gfButton
-        variant="primary"
-        [disabled]="busy()"
-        [attr.aria-busy]="busy()"
-      >
-        {{ busy() ? 'A abrir…' : 'Confirmar abertura' }}
-      </button>
-    </div>
-  </form>
-  } @if (confirmOpeningDiscard()) {
-  <gf-dialog
-    title="Descartar abertura?"
-    [busy]="busy()"
-    (closed)="confirmOpeningDiscard.set(false)"
-  >
-    <p class="m-0">O valor introduzido ainda não foi guardado e será perdido.</p>
-    <div
-      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
-      <button
-        gfButton
-        variant="secondary"
-        type="button"
-        [disabled]="busy()"
-        (click)="confirmOpeningDiscard.set(false)"
-      >
-        Continuar a editar
-      </button>
-      <button
-        gfButton
-        variant="danger"
-        type="button"
-        [disabled]="busy()"
-        (click)="discardOpening()"
-      >
-        Descartar e fechar
-      </button>
-    </div>
-  </gf-dialog>
-  }
-</gf-dialog>
-} @if (showDiscardConfirm() && (pendingMovement() || movementRecoveryUnreadable())) {
-<gf-dialog
-  title="Descartar movimento pendente"
-  [busy]="busy()"
-  (closed)="cancelDiscardPendingMovement()"
->
-  @if (movementRecoveryUnreadable()) {
-  <p class="m-0 text-sm text-ink">
-    O registo de recuperação está ilegível. Ao descartar, deixa de poder retomar este movimento
-    automaticamente.
-  </p>
-  } @else if (pendingMovement(); as pending) {
-  <p class="m-0 text-sm wrap-anywhere text-ink">
-    Se descartar este movimento ({{ movementTypeLabels[pending.body.type] }} · {{
-    euros(pending.body.amount) }} · {{ pending.body.description }}), a chave de proteção contra
-    duplicação será apagada.
-  </p>
-  }
-  <p class="mt-3 text-sm">
-    Antes de descartar, confira a caixa da data em que tentou registar o movimento. Se a caixa já
-    estava fechada, confira também o dia seguinte.
-  </p>
-  <div
-    class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-  >
     <button
       type="button"
       gfButton
       variant="secondary"
-      [disabled]="busy()"
-      (click)="cancelDiscardPendingMovement()"
+      [disabled]="loading()"
+      [attr.aria-busy]="loading()"
+      (click)="loadData()"
     >
-      Cancelar
+      {{ loading() ? 'A atualizar…' : 'Tentar novamente' }}
+    </button>
+  </div>
+}
+@if (loading() && summary()) {
+  <p class="mb-2 text-sm text-muted" role="status">A atualizar movimentos de caixa…</p>
+}
+@if (loading() && !summary()) {
+  <p class="sr-only" role="status">A carregar movimentos de caixa.</p>
+  <div aria-hidden="true">
+    <div class="cash-kpis mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div gfCard class="col-span-2 p-4 lg:col-span-1">
+        <gf-skeleton width="half" />
+        <gf-skeleton class="mt-3" />
+        <gf-skeleton class="mt-3" width="quarter" />
+      </div>
+      <div gfCard class="p-4">
+        <gf-skeleton width="half" />
+        <gf-skeleton class="mt-3" width="three-quarters" />
+      </div>
+      <div gfCard class="p-4">
+        <gf-skeleton width="half" />
+        <gf-skeleton class="mt-3" width="three-quarters" />
+      </div>
+      <div gfCard class="col-span-2 p-4 lg:col-span-1">
+        <gf-skeleton width="half" />
+        <gf-skeleton class="mt-3" width="three-quarters" />
+      </div>
+    </div>
+    <div
+      gfCard
+      class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
+    >
+      <gf-skeleton width="quarter" />
+      <gf-skeleton class="mt-4" />
+      <gf-skeleton class="mt-2" />
+      <gf-skeleton class="mt-2" width="three-quarters" />
+    </div>
+  </div>
+} @else if (summary(); as sum) {
+  <!-- KPI Dashboard Grid -->
+  <div class="cash-kpis mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div gfCard class="cash-kpi-hero col-span-2 p-4 lg:col-span-1">
+      <p class="m-0 text-sm font-medium text-muted">Saldo esperado na gaveta</p>
+      <p class="mt-1 mb-0 text-3xl font-semibold text-brand-700 tabular-nums">
+        {{ euros(sum.expectedCashDrawer) }}
+      </p>
+      <p class="mt-1 mb-0 text-xs text-muted">Valor físico que deve estar na gaveta</p>
+    </div>
+
+    <div gfCard class="p-4">
+      <p class="m-0 text-sm text-muted">Fundo de maneio</p>
+      <p class="mt-1 mb-0 text-xl font-semibold tabular-nums">{{ euros(sum.totalFloat) }}</p>
+      <p class="mt-1 mb-0 text-xs text-muted">Abertura de caixa do dia</p>
+    </div>
+
+    <div gfCard class="p-4">
+      <p class="m-0 text-sm text-muted">Total de entradas</p>
+      <p class="mt-1 mb-0 text-xl font-semibold text-success tabular-nums">
+        {{ euros(sum.totalIncome) }}
+      </p>
+      <p class="mt-1 mb-0 text-xs text-muted">
+        Numerário: {{ euros(sum.totalCashIncome) }} · TPA: {{ euros(sum.totalCardIncome) }} · MB
+        Way:
+        {{ euros(sum.totalMbWayIncome) }}
+      </p>
+    </div>
+
+    <div gfCard class="col-span-2 p-4 lg:col-span-1">
+      <p class="m-0 text-sm text-muted">Saídas e sangrias</p>
+      <p class="mt-1 mb-0 text-xl font-semibold text-danger tabular-nums">
+        {{ euros(sum.totalExpense + sum.totalWithdrawal) }}
+      </p>
+      <p class="mt-1 mb-0 text-xs text-muted">
+        Despesas: {{ euros(sum.totalExpense) }} · Sangrias: {{ euros(sum.totalWithdrawal) }}
+      </p>
+    </div>
+  </div>
+
+  <!-- Tabs Navigation -->
+  <div class="tabs-header" role="tablist" aria-label="Secções da caixa">
+    <button
+      type="button"
+      role="tab"
+      class="tab-button"
+      (keydown)="navigateTabs($event, movementsTab, reconciliationTab)"
+      #movementsTab
+      id="movements-tab"
+      aria-controls="movements-panel"
+      [attr.tabindex]="activeTab() === 'movements' ? 0 : -1"
+      [class.active]="activeTab() === 'movements'"
+      [attr.aria-selected]="activeTab() === 'movements'"
+      (click)="selectTab('movements')"
+    >
+      Movimentos do dia ({{ sum.movements.length }})
     </button>
     <button
       type="button"
-      gfButton
-      variant="danger"
-      [disabled]="busy()"
-      (click)="confirmDiscardPendingMovement()"
+      role="tab"
+      class="tab-button"
+      (keydown)="navigateTabs($event, movementsTab, reconciliationTab)"
+      #reconciliationTab
+      id="reconciliation-tab"
+      aria-controls="reconciliation-panel"
+      [attr.tabindex]="activeTab() === 'reconciliation' ? 0 : -1"
+      [class.active]="activeTab() === 'reconciliation'"
+      [attr.aria-selected]="activeTab() === 'reconciliation'"
+      (click)="selectTab('reconciliation')"
     >
-      Descartar movimento
+      Comparação com o XD
     </button>
   </div>
-</gf-dialog>
+
+  <!-- Tab 1: Movements Table -->
+  <div
+    id="movements-panel"
+    role="tabpanel"
+    aria-labelledby="movements-tab"
+    [hidden]="activeTab() !== 'movements'"
+    tabindex="0"
+  >
+    @if (activeTab() === 'movements') {
+      <div
+        gfCard
+        class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
+      >
+        @if (sum.movements.length === 0) {
+          <gf-empty-state title="Nenhum movimento de caixa neste dia">
+            <button
+              type="button"
+              gfButton
+              variant="secondary"
+              class="mt-4"
+              [disabled]="movementRecoveryUnreadable()"
+              (click)="openManualModal()"
+            >
+              <gf-icon name="plus" /> Registar o primeiro movimento
+            </button>
+          </gf-empty-state>
+        } @else {
+          <div class="table-responsive">
+            <table gfTable class="table-cards">
+              <thead>
+                <tr>
+                  <th>Hora</th>
+                  <th>Tipo</th>
+                  <th>Descrição / cliente</th>
+                  <th>Registado por</th>
+                  <th class="text-right">Valor</th>
+                  <th class="text-center">Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (m of movementPages.items(); track m.id) {
+                  <tr>
+                    <td data-label="Hora" class="tabular-nums">{{ movementTime(m.createdAt) }}</td>
+                    <td data-label="Tipo">
+                      <!-- One wrapper keeps the method under the badge in the phone card grid. -->
+                      <div>
+                        <gf-badge [tone]="movementTone(m.type)">{{
+                          movementTypeLabels[m.type]
+                        }}</gf-badge>
+                        <div class="mt-1 text-xs text-muted">
+                          {{ paymentMethodLabels[m.method] }}
+                        </div>
+                      </div>
+                    </td>
+                    <td data-label="Descrição">
+                      <div>
+                        @if (m.patientName) {
+                          <strong>{{ m.patientName }}</strong>
+                          @if (m.description) {
+                            <br /><small class="text-sm text-muted">{{ m.description }}</small>
+                          }
+                        } @else {
+                          {{ m.description || '—' }}
+                        }
+                      </div>
+                    </td>
+                    <td data-label="Registado por">{{ session.operatorName(m.createdBy) }}</td>
+                    <td class="text-right" data-label="Valor">
+                      <span
+                        class="tabular-nums"
+                        [class.amount-income]="m.type === 'Income' || m.type === 'Float'"
+                        [class.amount-expense]="m.type === 'Expense' || m.type === 'Withdrawal'"
+                      >
+                        {{ m.type === 'Expense' || m.type === 'Withdrawal' ? '-' : '+'
+                        }}{{ euros(m.amount) }}
+                      </span>
+                    </td>
+                    <td class="text-center" data-label="Ações">
+                      @if (m.type === 'Income') {
+                        <button
+                          type="button"
+                          gfButton
+                          variant="quiet"
+                          title="Imprimir talão"
+                          aria-label="Imprimir talão"
+                          (click)="printMovementReceipt(m)"
+                        >
+                          <gf-icon name="printer" />
+                        </button>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+            <gf-list-pages [list]="movementPages" label="Páginas de movimentos" />
+          </div>
+        }
+      </div>
+    }
+  </div>
+
+  <!-- Tab 2: XD Reconciliation -->
+  <div
+    id="reconciliation-panel"
+    role="tabpanel"
+    aria-labelledby="reconciliation-tab"
+    [hidden]="activeTab() !== 'reconciliation'"
+    tabindex="0"
+  >
+    @if (activeTab() === 'reconciliation') {
+      @if (reconLoading() && reconciliation()) {
+        <p class="mb-2 text-sm text-muted" role="status">A atualizar a comparação com o XD…</p>
+      }
+      @if (reconLoading() && !reconciliation()) {
+        <p class="sr-only" role="status">A consultar a faturação do XD.</p>
+        <div
+          gfCard
+          class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
+          aria-hidden="true"
+        >
+          <gf-skeleton width="quarter" />
+          <gf-skeleton class="mt-4" width="three-quarters" />
+          <gf-skeleton class="mt-2" width="three-quarters" />
+          <gf-skeleton class="mt-2" width="half" />
+        </div>
+      }
+      @if (reconError()) {
+        <div class="mb-4 flex flex-wrap items-center gap-3">
+          <gf-alert [tone]="reconciliation() ? 'warning' : 'danger'" class="min-w-0 flex-1">
+            @if (reconciliation()) {
+              A comparação com o XD está desatualizada.
+            }
+            {{ reconError() }}
+          </gf-alert>
+          <button
+            type="button"
+            gfButton
+            variant="secondary"
+            [disabled]="reconLoading()"
+            [attr.aria-busy]="reconLoading()"
+            (click)="loadReconciliation()"
+          >
+            {{ reconLoading() ? 'A atualizar…' : 'Tentar novamente' }}
+          </button>
+        </div>
+      }
+      @if (reconciliation(); as rec) {
+        <div class="flex flex-col gap-6">
+          <div gfCard class="border-l-4 border-info p-4">
+            <p class="m-0 text-sm text-muted">Conferência com o XD</p>
+            <p class="mt-1 mb-0 text-2xl font-semibold text-brand-700 tabular-nums">
+              {{ rec.xdConnected ? euros(rec.xdTotal) : 'Indisponível' }}
+            </p>
+            <p class="mt-1 mb-0 text-xs text-muted">Documentos emitidos no XD</p>
+            @if (!rec.xdConnected) {
+              <gf-badge tone="warning">XD sem ligação</gf-badge>
+            } @else if (rec.difference === 0) {
+              <gf-badge tone="success">Sem diferenças</gf-badge>
+            } @else {
+              <gf-badge tone="danger"> Diferença: {{ euros(rec.difference) }} </gf-badge>
+            }
+          </div>
+          <div class="reconciliation-grid">
+            @let local = rec.gabineteSummary;
+            <div class="rec-box">
+              <h4>Registado no GabineteFlow</h4>
+              <div class="rec-row">
+                <span>Fundo de maneio:</span>
+                <span class="tabular-nums">{{ euros(local.totalFloat) }}</span>
+              </div>
+              <div class="rec-row">
+                <span>Entradas em numerário:</span>
+                <span class="tabular-nums">{{ euros(local.totalCashIncome) }}</span>
+              </div>
+              <div class="rec-row">
+                <span>Multibanco / TPA:</span>
+                <span class="tabular-nums">{{ euros(local.totalCardIncome) }}</span>
+              </div>
+              <div class="rec-row">
+                <span>MB Way:</span>
+                <span class="tabular-nums">{{ euros(local.totalMbWayIncome) }}</span>
+              </div>
+              <div class="rec-row">
+                <span>Transferências e outros:</span>
+                <span class="tabular-nums">{{
+                  euros(local.totalBankTransferIncome + local.totalOtherIncome)
+                }}</span>
+              </div>
+              <div class="rec-row bold">
+                <span>Total de entradas registadas:</span>
+                <span class="tabular-nums">{{ euros(local.totalIncome) }}</span>
+              </div>
+            </div>
+
+            <div class="rec-box">
+              <h4>Faturação no XD</h4>
+              @if (!rec.xdConnected) {
+                <gf-alert tone="warning">O XD não está disponível para consulta.</gf-alert>
+              } @else {
+                @if (rec.xdTotalsByMethod.length === 0) {
+                  <p class="text-sm/copy text-muted">
+                    Nenhum documento faturado encontrado no XD para esta data.
+                  </p>
+                } @else {
+                  @for (method of rec.xdTotalsByMethod; track method.methodName) {
+                    <div class="rec-row">
+                      <span>{{ method.methodName }}:</span>
+                      <span class="tabular-nums">{{ euros(method.total) }}</span>
+                    </div>
+                  }
+                }
+                <div class="rec-row bold">
+                  <span>Total faturado no XD:</span>
+                  <span class="tabular-nums">{{ euros(rec.xdTotal) }}</span>
+                </div>
+                @if (rec.xdTotalsByEmployee && rec.xdTotalsByEmployee.length > 0) {
+                  <div class="mt-4 border-t border-dashed border-line pt-2.5">
+                    <h5 class="m-0 mb-2 text-xs text-muted">Faturação por colaborador (XD)</h5>
+                    @for (emp of rec.xdTotalsByEmployee; track emp.employeeId) {
+                      <div class="rec-row">
+                        <span>{{ emp.employeeName }}:</span>
+                        <span class="tabular-nums">{{ euros(emp.total) }}</span>
+                      </div>
+                    }
+                  </div>
+                }
+              }
+            </div>
+          </div>
+
+          <div class="rec-box">
+            <h4>Diferenças</h4>
+            <div class="rec-row">
+              <span>Total recebido no GabineteFlow:</span>
+              <span class="tabular-nums">{{ euros(rec.gabineteSummary.totalIncome) }}</span>
+            </div>
+            @if (rec.xdConnected) {
+              <div class="rec-row">
+                <span>Total faturado no XD:</span>
+                <span class="tabular-nums">{{ euros(rec.xdTotal) }}</span>
+              </div>
+              <div
+                class="rec-row bold"
+                [class.text-danger]="rec.difference !== 0"
+                [class.text-success]="rec.difference === 0"
+              >
+                <span>Diferença por conferir:</span>
+                <span class="tabular-nums">{{ euros(rec.difference) }}</span>
+              </div>
+            } @else {
+              <gf-alert tone="warning"
+                >Não foi possível consultar a faturação do XD. A comparação está
+                indisponível.</gf-alert
+              >
+            }
+
+            <p class="mt-4 text-sm leading-snug text-muted">
+              Este comparativo apresenta os recebimentos registados no GabineteFlow e os totais
+              obtidos do XD para o mesmo dia. A confirmação de cada diferença exige conferir os
+              documentos e os pagamentos correspondentes. O GabineteFlow não emite faturas; a
+              faturação é feita no XD.
+            </p>
+          </div>
+        </div>
+      }
+    }
+  </div>
+}
+
+<!-- Manual Movement Dialog -->
+@if (showManualModal()) {
+  <gf-dialog
+    title="Registar movimento de caixa"
+    [busy]="busy()"
+    (closed)="requestCloseManualModal()"
+  >
+    <form [formGroup]="manualForm" (ngSubmit)="submitManualMovement()">
+      <fieldset class="m-0 min-w-0 border-0 p-0" [disabled]="busy() || !!pendingMovement()">
+        <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
+          <label>
+            Tipo de movimento
+            <select gfField formControlName="type" required>
+              @for (opt of movementTypeOptions; track opt.value) {
+                <option [value]="opt.value">{{ opt.label }}</option>
+              }
+            </select>
+          </label>
+
+          <label>
+            Método de pagamento
+            <select gfField formControlName="paymentMethod" required>
+              @for (opt of paymentMethodOptions; track opt.value) {
+                <option [value]="opt.value">{{ opt.label }}</option>
+              }
+            </select>
+          </label>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
+          @let amount = manualForm.controls.amount;
+          @let amountInvalid = amount.touched && amount.invalid;
+          <div>
+            <label>
+              Valor (€)
+              <input
+                gfField
+                type="number"
+                inputmode="decimal"
+                step="0.01"
+                min="0.01"
+                formControlName="amount"
+                required
+                [attr.aria-invalid]="amountInvalid ? 'true' : null"
+                [attr.aria-describedby]="amountInvalid ? 'cash-movement-amount-error' : null"
+              />
+            </label>
+            @if (amountInvalid) {
+              <p id="cash-movement-amount-error" class="mt-1 text-xs/copy text-danger" role="alert">
+                Preencha um valor válido superior a zero.
+              </p>
+            }
+          </div>
+
+          @let notes = manualForm.controls.notes;
+          @let notesInvalid = notes.touched && notes.invalid;
+          <div>
+            <label>
+              Descrição ou motivo
+              <input
+                gfField
+                type="text"
+                formControlName="notes"
+                placeholder="Ex.: pagamento de marcação, compra de material, trocos"
+                maxlength="200"
+                required
+                [attr.aria-invalid]="notesInvalid ? 'true' : null"
+                [attr.aria-describedby]="
+                  notesInvalid ? 'cash-movement-notes-error' : 'cash-movement-notes-limit'
+                "
+              />
+            </label>
+            @if (notesInvalid) {
+              <p id="cash-movement-notes-error" class="mt-1 text-xs/copy text-danger">
+                {{
+                  notes.hasError('maxlength')
+                    ? 'A descrição deve ter até 200 caracteres.'
+                    : 'Indique a
+            descrição ou motivo.'
+                }}
+              </p>
+            } @else {
+              <p id="cash-movement-notes-limit" class="mt-1 text-xs/copy font-normal text-muted">
+                Até 200 caracteres.
+              </p>
+            }
+          </div>
+        </div>
+      </fieldset>
+
+      @if (movementError()) {
+        <gf-alert tone="danger">{{ movementError() }}</gf-alert>
+      }
+
+      <div
+        class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+      >
+        @if (pendingMovement()) {
+          <button
+            type="button"
+            gfButton
+            variant="quiet"
+            [disabled]="busy()"
+            (click)="requestDiscardPendingMovement()"
+          >
+            Descartar
+          </button>
+        }
+        <button
+          type="button"
+          gfButton
+          variant="secondary"
+          [disabled]="busy()"
+          (click)="requestCloseManualModal()"
+        >
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          gfButton
+          variant="primary"
+          [disabled]="busy() || (!pendingMovement() && manualForm.invalid)"
+        >
+          {{
+            busy() ? 'A registar…' : pendingMovement() ? 'Repetir movimento' : 'Registar movimento'
+          }}
+        </button>
+      </div>
+    </form>
+    @if (confirmManualDiscard()) {
+      <gf-dialog
+        title="Descartar movimento?"
+        [busy]="busy()"
+        (closed)="confirmManualDiscard.set(false)"
+      >
+        <p class="m-0">Os dados do movimento ainda não foram guardados e serão perdidos.</p>
+        <div
+          class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+        >
+          <button
+            gfButton
+            variant="secondary"
+            type="button"
+            [disabled]="busy()"
+            (click)="confirmManualDiscard.set(false)"
+          >
+            Continuar a editar
+          </button>
+          <button
+            gfButton
+            variant="danger"
+            type="button"
+            [disabled]="busy()"
+            (click)="discardManualModal()"
+          >
+            Descartar e fechar
+          </button>
+        </div>
+      </gf-dialog>
+    }
+  </gf-dialog>
+}
+@if (showOpening() && opening(); as status) {
+  <gf-dialog title="Abrir caixa" [busy]="busy()" (closed)="requestCloseOpening()">
+    @if (status.opened) {
+      <gf-alert tone="success">
+        A caixa já está aberta.
+        @if (status.openedAmount !== null && status.openedAmount !== undefined) {
+          Valor registado: {{ euros(status.openedAmount) }}.
+        } @else {
+          A abertura foi registada como fundo de caixa.
+        }
+      </gf-alert>
+      <div
+        class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+      >
+        <button
+          type="button"
+          gfButton
+          variant="secondary"
+          [disabled]="busy()"
+          (click)="requestCloseOpening()"
+        >
+          Fechar
+        </button>
+      </div>
+    } @else {
+      <form (ngSubmit)="confirmOpening()">
+        <p>Dia da caixa: {{ dateLabel(status.date) }}.</p>
+        @if (status.lastCloseDate) {
+          @if (status.suggestedAmount !== null && status.suggestedAmount !== undefined) {
+            <p>
+              Último fecho, a {{ dateLabel(status.lastCloseDate) }}: contados
+              {{ euros(status.suggestedAmount) }}.
+            </p>
+          }
+        } @else {
+          <p>Ainda não há nenhum fecho anterior. Indique o dinheiro que está na gaveta.</p>
+        }
+        @if (status.movementsSinceLastClose) {
+          <gf-alert tone="warning" class="mb-4">
+            Houve movimentos em numerário em dias sem fecho. Conte a gaveta antes de confirmar.
+          </gf-alert>
+        }
+        <label>
+          Dinheiro na gaveta (€)
+          <input
+            gfField
+            type="number"
+            step="0.01"
+            min="0"
+            inputmode="decimal"
+            max="999999.99"
+            required
+            [disabled]="busy()"
+            [value]="openingAmount() ?? ''"
+            [attr.aria-invalid]="openingFieldError() ? 'true' : null"
+            [attr.aria-describedby]="openingFieldError() ? 'cash-opening-field-error' : null"
+            (input)="updateOpeningAmount($any($event.target))"
+          />
+        </label>
+        @if (openingFieldError(); as failure) {
+          <p id="cash-opening-field-error" class="text-xs/copy text-danger" role="alert">
+            {{ failure }}
+          </p>
+        }
+        @if (openingDifference(status)) {
+          <p class="mt-3 text-sm text-muted" role="status">
+            Diferença para o último fecho: {{ euros(openingDifference(status)) }}. Fica registada.
+          </p>
+        }
+        @if (openingError()) {
+          <gf-alert tone="danger" class="mt-4">{{ openingError() }}</gf-alert>
+        }
+        <div
+          class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+        >
+          <button
+            type="button"
+            gfButton
+            variant="secondary"
+            [disabled]="busy()"
+            (click)="requestCloseOpening()"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            gfButton
+            variant="primary"
+            [disabled]="busy()"
+            [attr.aria-busy]="busy()"
+          >
+            {{ busy() ? 'A abrir…' : 'Confirmar abertura' }}
+          </button>
+        </div>
+      </form>
+    }
+    @if (confirmOpeningDiscard()) {
+      <gf-dialog
+        title="Descartar abertura?"
+        [busy]="busy()"
+        (closed)="confirmOpeningDiscard.set(false)"
+      >
+        <p class="m-0">O valor introduzido ainda não foi guardado e será perdido.</p>
+        <div
+          class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+        >
+          <button
+            gfButton
+            variant="secondary"
+            type="button"
+            [disabled]="busy()"
+            (click)="confirmOpeningDiscard.set(false)"
+          >
+            Continuar a editar
+          </button>
+          <button
+            gfButton
+            variant="danger"
+            type="button"
+            [disabled]="busy()"
+            (click)="discardOpening()"
+          >
+            Descartar e fechar
+          </button>
+        </div>
+      </gf-dialog>
+    }
+  </gf-dialog>
+}
+@if (showDiscardConfirm() && (pendingMovement() || movementRecoveryUnreadable())) {
+  <gf-dialog
+    title="Descartar movimento pendente"
+    [busy]="busy()"
+    (closed)="cancelDiscardPendingMovement()"
+  >
+    @if (movementRecoveryUnreadable()) {
+      <p class="m-0 text-sm text-ink">
+        O registo de recuperação está ilegível. Ao descartar, deixa de poder retomar este movimento
+        automaticamente.
+      </p>
+    } @else if (pendingMovement(); as pending) {
+      <p class="m-0 text-sm wrap-anywhere text-ink">
+        Se descartar este movimento ({{ movementTypeLabels[pending.body.type] }} ·
+        {{ euros(pending.body.amount) }} · {{ pending.body.description }}), a chave de proteção
+        contra duplicação será apagada.
+      </p>
+    }
+    <p class="mt-3 text-sm">
+      Antes de descartar, confira a caixa da data em que tentou registar o movimento. Se a caixa já
+      estava fechada, confira também o dia seguinte.
+    </p>
+    <div
+      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
+      <button
+        type="button"
+        gfButton
+        variant="secondary"
+        [disabled]="busy()"
+        (click)="cancelDiscardPendingMovement()"
+      >
+        Cancelar
+      </button>
+      <button
+        type="button"
+        gfButton
+        variant="danger"
+        [disabled]="busy()"
+        (click)="confirmDiscardPendingMovement()"
+      >
+        Descartar movimento
+      </button>
+    </div>
+  </gf-dialog>
 }
 
 <!-- Thermal Ticket: Daily Cash Summary -->
 @if (showSummaryTicket() && summary()) {
-<gf-thermal-ticket
-  type="cash-summary"
-  [clinicName]="session.user()?.clinicName || 'GabineteFlow'"
-  [date]="dateLabel(selectedDate())"
-  [operator]="session.user()?.name || 'Operador'"
-  [summary]="summary()"
-  [reconciliation]="ticketReconciliation()"
-  (closed)="closeSummaryTicket()"
-/>
+  <gf-thermal-ticket
+    type="cash-summary"
+    [clinicName]="session.user()?.clinicName || 'GabineteFlow'"
+    [date]="dateLabel(selectedDate())"
+    [operator]="session.user()?.name || 'Operador'"
+    [summary]="summary()"
+    [reconciliation]="ticketReconciliation()"
+    (closed)="closeSummaryTicket()"
+  />
 }
 
 <!-- Thermal Ticket: Single Receipt -->
 @if (activeTicket(); as ticket) {
-<gf-thermal-ticket
-  type="payment"
-  [clinicName]="session.user()?.clinicName || 'GabineteFlow'"
-  [date]="ticket.date"
-  [operator]="session.user()?.name || 'Operador'"
-  [patientName]="ticket.patientName"
-  [serviceName]="ticket.serviceName"
-  [amount]="ticket.amount"
-  [paymentMethod]="ticket.paymentMethod"
-  [notes]="ticket.notes"
-  (closed)="activeTicket.set(null)"
-/>
+  <gf-thermal-ticket
+    type="payment"
+    [clinicName]="session.user()?.clinicName || 'GabineteFlow'"
+    [date]="ticket.date"
+    [operator]="session.user()?.name || 'Operador'"
+    [patientName]="ticket.patientName"
+    [serviceName]="ticket.serviceName"
+    [amount]="ticket.amount"
+    [paymentMethod]="ticket.paymentMethod"
+    [notes]="ticket.notes"
+    (closed)="activeTicket.set(null)"
+  />
 }
 <gf-unsaved-leave-dialog [departure]="departure" />

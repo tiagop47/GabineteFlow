@@ -8,97 +8,97 @@
   </div>
 
   @if (!hasSlug()) {
-  <p class="m-0 text-sm text-muted">
-    Os códigos QR ficam disponíveis depois de configurar o endereço público (slug) do gabinete.
-    Guarde a marcação online em «Regras e privacidade» para os gerar.
-  </p>
+    <p class="m-0 text-sm text-muted">
+      Os códigos QR ficam disponíveis depois de configurar o endereço público (slug) do gabinete.
+      Guarde a marcação online em «Regras e privacidade» para os gerar.
+    </p>
   } @else {
-  <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
-    @for (card of cards(); track card.kind) {
-    <article class="flex flex-col gap-3 rounded-md border border-line bg-subtle p-4">
-      <div class="flex flex-col gap-1">
-        <h3 class="m-0 text-base font-semibold text-ink">{{ card.title }}</h3>
-        <p class="m-0 text-sm text-muted">{{ card.description }}</p>
-      </div>
+    <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+      @for (card of cards(); track card.kind) {
+        <article class="flex flex-col gap-3 rounded-md border border-line bg-subtle p-4">
+          <div class="flex flex-col gap-1">
+            <h3 class="m-0 text-base font-semibold text-ink">{{ card.title }}</h3>
+            <p class="m-0 text-sm text-muted">{{ card.description }}</p>
+          </div>
 
-      <div class="flex justify-center rounded-md border border-line bg-surface p-3">
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          [attr.viewBox]="
-            '0 0 ' + card.geometry.dimension + ' ' + card.geometry.dimension
-          "
-          width="240"
-          height="240"
-          shape-rendering="crispEdges"
-          role="img"
-          [attr.aria-label]="card.label"
-        >
-          <rect
-            [attr.width]="card.geometry.dimension"
-            [attr.height]="card.geometry.dimension"
-            fill="white"
-          />
-          <path [attr.d]="card.geometry.path" fill="black" />
-        </svg>
-      </div>
+          <div class="flex justify-center rounded-md border border-line bg-surface p-3">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              [attr.viewBox]="'0 0 ' + card.geometry.dimension + ' ' + card.geometry.dimension"
+              width="240"
+              height="240"
+              shape-rendering="crispEdges"
+              role="img"
+              [attr.aria-label]="card.label"
+            >
+              <rect
+                [attr.width]="card.geometry.dimension"
+                [attr.height]="card.geometry.dimension"
+                fill="white"
+              />
+              <path [attr.d]="card.geometry.path" fill="black" />
+            </svg>
+          </div>
 
-      <p class="m-0 text-xs break-all text-muted select-all">{{ card.url }}</p>
+          <p class="m-0 text-xs break-all text-muted select-all">{{ card.url }}</p>
 
-      <div class="flex flex-wrap gap-2">
-        <button
-          gfButton
-          variant="secondary"
-          type="button"
-          class="min-h-10"
-          (click)="copyLink(card)"
-          [attr.aria-label]="'Copiar link de ' + card.title"
-        >
-          Copiar link
-        </button>
-        <button
-          gfButton
-          variant="secondary"
-          type="button"
-          class="min-h-10"
-          (click)="downloadSvg(card)"
-          [attr.aria-label]="'Descarregar SVG de ' + card.title"
-        >
-          Descarregar SVG
-        </button>
-        <button
-          gfButton
-          variant="secondary"
-          type="button"
-          class="min-h-10"
-          (click)="downloadPng(card)"
-          [attr.aria-label]="'Descarregar PNG de ' + card.title"
-        >
-          Descarregar PNG
-        </button>
-        <button
-          gfButton
-          variant="secondary"
-          type="button"
-          class="min-h-10"
-          (click)="printPoster(card)"
-          [attr.aria-label]="'Imprimir cartaz de ' + card.title"
-        >
-          Imprimir cartaz
-        </button>
-      </div>
+          <div class="flex flex-wrap gap-2">
+            <button
+              gfButton
+              variant="secondary"
+              type="button"
+              class="min-h-10"
+              (click)="copyLink(card)"
+              [attr.aria-label]="'Copiar link de ' + card.title"
+            >
+              Copiar link
+            </button>
+            <button
+              gfButton
+              variant="secondary"
+              type="button"
+              class="min-h-10"
+              (click)="downloadSvg(card)"
+              [attr.aria-label]="'Descarregar SVG de ' + card.title"
+            >
+              Descarregar SVG
+            </button>
+            <button
+              gfButton
+              variant="secondary"
+              type="button"
+              class="min-h-10"
+              (click)="downloadPng(card)"
+              [attr.aria-label]="'Descarregar PNG de ' + card.title"
+            >
+              Descarregar PNG
+            </button>
+            <button
+              gfButton
+              variant="secondary"
+              type="button"
+              class="min-h-10"
+              (click)="printPoster(card)"
+              [attr.aria-label]="'Imprimir cartaz de ' + card.title"
+            >
+              Imprimir cartaz
+            </button>
+          </div>
 
-      @if (feedback(); as fb) { @if (fb.kind === card.kind) {
-      <p
-        class="m-0 text-xs"
-        [class.text-success]="fb.tone === 'success'"
-        [class.text-danger]="fb.tone === 'danger'"
-        role="status"
-      >
-        {{ fb.text }}
-      </p>
-      } }
-    </article>
-    }
-  </div>
+          @if (feedback(); as fb) {
+            @if (fb.kind === card.kind) {
+              <p
+                class="m-0 text-xs"
+                [class.text-success]="fb.tone === 'success'"
+                [class.text-danger]="fb.tone === 'danger'"
+                role="status"
+              >
+                {{ fb.text }}
+              </p>
+            }
+          }
+        </article>
+      }
+    </div>
   }
 </section>

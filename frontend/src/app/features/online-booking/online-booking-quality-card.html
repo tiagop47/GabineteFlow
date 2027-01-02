@@ -13,11 +13,11 @@
         {{ essentialDone() }} de {{ essentialTotal() }} pontos essenciais
       </gf-badge>
       @if (previewHref(); as href) {
-      <a gfButton variant="secondary" [href]="href" target="_blank" rel="noopener">
-        Pré-visualizar página
-      </a>
+        <a gfButton variant="secondary" [href]="href" target="_blank" rel="noopener">
+          Pré-visualizar página
+        </a>
       } @else {
-      <span class="text-xs text-muted">Pré-visualização disponível após publicação.</span>
+        <span class="text-xs text-muted">Pré-visualização disponível após publicação.</span>
       }
     </div>
   </div>
@@ -37,33 +37,39 @@
   </div>
 
   @if (ready()) {
-  <gf-alert tone="success">
-    {{ published() ? 'Página publicada com todos os pontos essenciais concluídos.' : 'Pronta a
-    publicar.' }}
-  </gf-alert>
-  } @if (openItems().length) {
-  <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
-    @for (item of openItems(); track item.id) {
-    <ng-container *ngTemplateOutlet="row; context: { $implicit: item }" />
-    }
-  </ul>
-  } @if (doneItems().length) {
-  <details class="group border-t border-line pt-2">
-    <summary
-      class="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
-    >
-      <gf-icon
-        name="chevron"
-        class="transition-transform duration-150 ease-out group-open:rotate-90"
-      />
-      <span>Pontos concluídos ({{ doneItems().length }})</span>
-    </summary>
+    <gf-alert tone="success">
+      {{
+        published()
+          ? 'Página publicada com todos os pontos essenciais concluídos.'
+          : 'Pronta a
+    publicar.'
+      }}
+    </gf-alert>
+  }
+  @if (openItems().length) {
     <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
-      @for (item of doneItems(); track item.id) {
-      <ng-container *ngTemplateOutlet="row; context: { $implicit: item }" />
+      @for (item of openItems(); track item.id) {
+        <ng-container *ngTemplateOutlet="row; context: { $implicit: item }" />
       }
     </ul>
-  </details>
+  }
+  @if (doneItems().length) {
+    <details class="group border-t border-line pt-2">
+      <summary
+        class="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
+      >
+        <gf-icon
+          name="chevron"
+          class="transition-transform duration-150 ease-out group-open:rotate-90"
+        />
+        <span>Pontos concluídos ({{ doneItems().length }})</span>
+      </summary>
+      <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
+        @for (item of doneItems(); track item.id) {
+          <ng-container *ngTemplateOutlet="row; context: { $implicit: item }" />
+        }
+      </ul>
+    </details>
   }
 </section>
 
@@ -79,21 +85,21 @@
       </div>
     </div>
     @if (item.state === 'error' && item.retry; as retryTarget) {
-    <div class="flex shrink-0 items-center">
-      <button gfButton variant="quiet" type="button" (click)="retryRequested.emit(retryTarget)">
-        Tentar novamente
-      </button>
-    </div>
+      <div class="flex shrink-0 items-center">
+        <button gfButton variant="quiet" type="button" (click)="retryRequested.emit(retryTarget)">
+          Tentar novamente
+        </button>
+      </div>
     } @else if (item.applies && item.fix; as fix) {
-    <div class="flex shrink-0 items-center">
-      @if (fix.href; as href) {
-      <a gfButton variant="quiet" [routerLink]="href">{{ fixLabel(item) }}</a>
-      } @else if (fix.tab) {
-      <button gfButton variant="quiet" type="button" (click)="fixRequested.emit(item)">
-        {{ fixLabel(item) }}
-      </button>
-      }
-    </div>
+      <div class="flex shrink-0 items-center">
+        @if (fix.href; as href) {
+          <a gfButton variant="quiet" [routerLink]="href">{{ fixLabel(item) }}</a>
+        } @else if (fix.tab) {
+          <button gfButton variant="quiet" type="button" (click)="fixRequested.emit(item)">
+            {{ fixLabel(item) }}
+          </button>
+        }
+      </div>
     }
   </li>
 </ng-template>

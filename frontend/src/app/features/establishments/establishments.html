@@ -1,89 +1,99 @@
 <main class="selection-layout">
   @if (allSuspended()) {
-  <section aria-labelledby="suspended-heading" class="suspended-section">
-    <h1 id="suspended-heading">Conta suspensa</h1>
-    <p class="suspended-message">
-      A subscrição da sua organização encontra-se suspensa ou sem acesso ativo neste momento.
-    </p>
-    <div class="contact-box">
-      <p>
-        Para reativar a sua conta ou recuperar o acesso aos seus gabinetes, contacte o suporte
-        através do email:
+    <section aria-labelledby="suspended-heading" class="suspended-section">
+      <h1 id="suspended-heading">Conta suspensa</h1>
+      <p class="suspended-message">
+        A subscrição da sua organização encontra-se suspensa ou sem acesso ativo neste momento.
       </p>
-      <a [href]="'mailto:' + supportEmail()" class="support-email-link">{{ supportEmail() }}</a>
-    </div>
-    @if (error()) {
-    <gf-alert tone="danger">{{ error() }}</gf-alert>
-    }
-    <button gfButton class="retry" type="button" (click)="logout()" [disabled]="busy()">
-      {{ busy() ? 'A terminar sessão…' : error() ? 'Tentar novamente' : 'Terminar sessão' }}
-    </button>
-  </section>
-  } @else {
-  <section aria-labelledby="selection-heading">
-    <h1
-      #heading
-      id="selection-heading"
-      tabindex="-1"
-      class="text-2xl font-semibold tracking-tight md:text-3xl"
-    >
-      Escolher gabinete
-    </h1>
-    <p class="text-base text-muted">Selecione o gabinete em que vai trabalhar.</p>
-    @if (busy()) {
-    <p class="sr-only" role="status">
-      {{ pendingAction() === 'logout' ? 'A terminar sessão.' : pendingAction() === 'select' ? 'A
-      abrir o gabinete.' : 'A carregar gabinetes.' }}
-    </p>
-    } @if (error()) {
-    <gf-alert tone="danger">{{ error() }}</gf-alert>
-    <button gfButton class="retry" type="button" (click)="retry()" [disabled]="busy()">
-      Tentar novamente
-    </button>
-    } @if (choices().length) {
-    <ul>
-      @for (choice of choices(); track choice.id) {
-      <li>
-        <button
-          type="button"
-          class="choice"
-          (click)="select(choice.id)"
-          [disabled]="busy() || choice.operational === false"
-        >
-          <gf-icon name="building" />
-          <span class="choice-text">
-            <strong>{{ choice.name }}</strong>
-            @if (opening() === choice.id) {
-            <small>A abrir…</small>
-            } @if (choice.operational === false) {
-            <small>A subscrição da empresa não permite acesso neste momento.</small>
-            }
-          </span>
-          <span class="choice-badges">
-            @if (choice.id === defaultEstablishmentId()) {
-            <gf-badge tone="neutral">Predefinido</gf-badge>
-            } @if (choice.operational === false) {
-            <gf-badge tone="warning">Suspenso</gf-badge>
-            }
-          </span>
-        </button>
-      </li>
+      <div class="contact-box">
+        <p>
+          Para reativar a sua conta ou recuperar o acesso aos seus gabinetes, contacte o suporte
+          através do email:
+        </p>
+        <a [href]="'mailto:' + supportEmail()" class="support-email-link">{{ supportEmail() }}</a>
+      </div>
+      @if (error()) {
+        <gf-alert tone="danger">{{ error() }}</gf-alert>
       }
-    </ul>
-    } @else if (busy()) {
-    <div class="loading-list" data-testid="establishments-loading">
-      <gf-skeleton shape="block" />
-      <gf-skeleton shape="block" />
-    </div>
-    } @else if (!error()) {
-    <gf-empty-state
-      title="Sem gabinetes ativos"
-      description="Não tem acesso a gabinetes ativos. Contacte a administração da sua organização."
-    />
-    }
-    <button gfButton variant="quiet" type="button" (click)="logout()" [disabled]="busy()">
-      {{ pendingAction() === 'logout' ? 'A terminar sessão…' : 'Terminar sessão' }}
-    </button>
-  </section>
+      <button gfButton class="retry" type="button" (click)="logout()" [disabled]="busy()">
+        {{ busy() ? 'A terminar sessão…' : error() ? 'Tentar novamente' : 'Terminar sessão' }}
+      </button>
+    </section>
+  } @else {
+    <section aria-labelledby="selection-heading">
+      <h1
+        #heading
+        id="selection-heading"
+        tabindex="-1"
+        class="text-2xl font-semibold tracking-tight md:text-3xl"
+      >
+        Escolher gabinete
+      </h1>
+      <p class="text-base text-muted">Selecione o gabinete em que vai trabalhar.</p>
+      @if (busy()) {
+        <p class="sr-only" role="status">
+          {{
+            pendingAction() === 'logout'
+              ? 'A terminar sessão.'
+              : pendingAction() === 'select'
+                ? 'A
+      abrir o gabinete.'
+                : 'A carregar gabinetes.'
+          }}
+        </p>
+      }
+      @if (error()) {
+        <gf-alert tone="danger">{{ error() }}</gf-alert>
+        <button gfButton class="retry" type="button" (click)="retry()" [disabled]="busy()">
+          Tentar novamente
+        </button>
+      }
+      @if (choices().length) {
+        <ul>
+          @for (choice of choices(); track choice.id) {
+            <li>
+              <button
+                type="button"
+                class="choice"
+                (click)="select(choice.id)"
+                [disabled]="busy() || choice.operational === false"
+              >
+                <gf-icon name="building" />
+                <span class="choice-text">
+                  <strong>{{ choice.name }}</strong>
+                  @if (opening() === choice.id) {
+                    <small>A abrir…</small>
+                  }
+                  @if (choice.operational === false) {
+                    <small>A subscrição da empresa não permite acesso neste momento.</small>
+                  }
+                </span>
+                <span class="choice-badges">
+                  @if (choice.id === defaultEstablishmentId()) {
+                    <gf-badge tone="neutral">Predefinido</gf-badge>
+                  }
+                  @if (choice.operational === false) {
+                    <gf-badge tone="warning">Suspenso</gf-badge>
+                  }
+                </span>
+              </button>
+            </li>
+          }
+        </ul>
+      } @else if (busy()) {
+        <div class="loading-list" data-testid="establishments-loading">
+          <gf-skeleton shape="block" />
+          <gf-skeleton shape="block" />
+        </div>
+      } @else if (!error()) {
+        <gf-empty-state
+          title="Sem gabinetes ativos"
+          description="Não tem acesso a gabinetes ativos. Contacte a administração da sua organização."
+        />
+      }
+      <button gfButton variant="quiet" type="button" (click)="logout()" [disabled]="busy()">
+        {{ pendingAction() === 'logout' ? 'A terminar sessão…' : 'Terminar sessão' }}
+      </button>
+    </section>
   }
 </main>

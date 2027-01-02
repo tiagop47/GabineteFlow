@@ -5,22 +5,23 @@
 >
   <p class="text-sm/copy text-muted">Comece pelo essencial. Só o nome é obrigatório.</p>
   @if (contextMessage()) {
-  <p class="text-xs/copy font-normal text-muted">{{ contextMessage() }}</p>
-  } @if (patient()) {
-  <p class="text-xs/copy font-normal text-muted">
-    Estas alterações atualizam a ficha no GabineteFlow.
-  </p>
+    <p class="text-xs/copy font-normal text-muted">{{ contextMessage() }}</p>
+  }
+  @if (patient()) {
+    <p class="text-xs/copy font-normal text-muted">
+      Estas alterações atualizam a ficha no GabineteFlow.
+    </p>
   }
   <form [formGroup]="form" (ngSubmit)="submit()">
     <fieldset
       class="m-0 grid min-w-0 grid-cols-2 gap-4.5 border-0 p-0 compact:grid-cols-1"
       [disabled]="busy()"
     >
-      @let nameInvalid = form.controls.name.touched && form.controls.name.invalid; @let emailInvalid
-      = form.controls.email.touched && form.controls.email.invalid; @let phoneInvalid =
-      form.controls.phone.touched && form.controls.phone.invalid; @let taxInvalid =
-      form.controls.taxNumber.touched && form.controls.taxNumber.invalid; @let birthDateInvalid =
-      form.controls.birthDate.touched && form.controls.birthDate.invalid;
+      @let nameInvalid = form.controls.name.touched && form.controls.name.invalid;
+      @let emailInvalid = form.controls.email.touched && form.controls.email.invalid;
+      @let phoneInvalid = form.controls.phone.touched && form.controls.phone.invalid;
+      @let taxInvalid = form.controls.taxNumber.touched && form.controls.taxNumber.invalid;
+      @let birthDateInvalid = form.controls.birthDate.touched && form.controls.birthDate.invalid;
       <div class="col-span-full grid min-w-0 gap-1">
         <label [attr.for]="domId('name')">Nome</label>
         <input
@@ -31,8 +32,11 @@
           required
           [attr.aria-invalid]="nameInvalid || null"
           [attr.aria-describedby]="nameInvalid ? domId('name-error') : null"
-        />@if (nameInvalid) {
-        <span class="text-xs text-danger" [id]="domId('name-error')">{{ fieldError('name') }}</span>
+        />
+        @if (nameInvalid) {
+          <span class="text-xs text-danger" [id]="domId('name-error')">{{
+            fieldError('name')
+          }}</span>
         }
       </div>
       <div class="col-span-full min-w-0">
@@ -45,7 +49,7 @@
             class="w-32 min-w-0 shrink-0 sm:w-44"
           >
             @for (c of countryCodes; track c.code) {
-            <option [value]="c.code">{{ c.code }} {{ c.flag }} {{ c.name }}</option>
+              <option [value]="c.code">{{ c.code }} {{ c.flag }} {{ c.name }}</option>
             }
           </select>
           <input
@@ -57,17 +61,19 @@
             maxlength="20"
             class="min-w-0 flex-1"
             [attr.aria-invalid]="phoneInvalid || null"
-            [attr.aria-describedby]="phoneInvalid ? domId('phone-error') : phoneWarning ? domId('phone-warning') : null"
+            [attr.aria-describedby]="
+              phoneInvalid ? domId('phone-error') : phoneWarning ? domId('phone-warning') : null
+            "
           />
         </div>
         @if (phoneInvalid) {
-        <span class="text-xs text-danger" [id]="domId('phone-error')"
-          >{{ fieldError('phone') }}</span
-        >
+          <span class="text-xs text-danger" [id]="domId('phone-error')">{{
+            fieldError('phone')
+          }}</span>
         } @else if (phoneWarning) {
-        <span class="text-xs text-warning" [id]="domId('phone-warning')">
-          Este número não parece um telemóvel válido; os lembretes SMS podem falhar.
-        </span>
+          <span class="text-xs text-warning" [id]="domId('phone-warning')">
+            Este número não parece um telemóvel válido; os lembretes SMS podem falhar.
+          </span>
         }
       </div>
       <div class="grid min-w-0 gap-1">
@@ -80,10 +86,11 @@
           maxlength="30"
           [attr.aria-invalid]="taxInvalid || null"
           [attr.aria-describedby]="taxInvalid ? domId('taxNumber-error') : null"
-        />@if (taxInvalid) {
-        <span class="text-xs text-danger" [id]="domId('taxNumber-error')"
-          >{{ fieldError('taxNumber') }}</span
-        >
+        />
+        @if (taxInvalid) {
+          <span class="text-xs text-danger" [id]="domId('taxNumber-error')">{{
+            fieldError('taxNumber')
+          }}</span>
         }
       </div>
       <div class="col-span-full grid min-w-0 gap-1">
@@ -96,10 +103,11 @@
           maxlength="254"
           [attr.aria-invalid]="emailInvalid || null"
           [attr.aria-describedby]="emailInvalid ? domId('email-error') : null"
-        />@if (emailInvalid) {
-        <span class="text-xs text-danger" [id]="domId('email-error')"
-          >{{ fieldError('email') }}</span
-        >
+        />
+        @if (emailInvalid) {
+          <span class="text-xs text-danger" [id]="domId('email-error')">{{
+            fieldError('email')
+          }}</span>
         }
       </div>
       <div class="col-span-full grid min-w-0 gap-1">
@@ -114,7 +122,9 @@
           [max]="today()"
           autocomplete="bday"
           [attr.aria-invalid]="birthDateInvalid || null"
-          [attr.aria-describedby]="domId('birthDate-help') + (birthDateInvalid ? ' ' + domId('birthDate-error') : '')"
+          [attr.aria-describedby]="
+            domId('birthDate-help') + (birthDateInvalid ? ' ' + domId('birthDate-error') : '')
+          "
         />
         <span
           class="text-xs/copy font-normal text-muted"
@@ -123,56 +133,59 @@
           >{{ birthDateHelp() }}</span
         >
         @if (birthDateInvalid) {
-        <span class="text-xs text-danger" [id]="domId('birthDate-error')"
-          >Indique uma data de nascimento até hoje.</span
-        >
+          <span class="text-xs text-danger" [id]="domId('birthDate-error')"
+            >Indique uma data de nascimento até hoje.</span
+          >
         }
       </div>
     </fieldset>
     @if (contactConflict(); as conflict) {
-    <div
-      class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
-      role="status"
-    >
-      <p>Outra pessoa alterou estes campos. Escolha os valores a guardar.</p>
-      <ul class="wrap-anywhere">
-        @for (field of conflict.fields; track field) {
-        <li>
-          {{ contactLabels[field] }} — valor atual na ficha: {{ conflict.patient[field] || 'vazio'
-          }}
-        </li>
-        }
-      </ul>
-    </div>
-    <div
-      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
-      <button type="button" gfButton variant="secondary" (click)="resolveContacts(true)">
-        Usar os valores da ficha
+      <div
+        class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+        role="status"
+      >
+        <p>Outra pessoa alterou estes campos. Escolha os valores a guardar.</p>
+        <ul class="wrap-anywhere">
+          @for (field of conflict.fields; track field) {
+            <li>
+              {{ contactLabels[field] }} — valor atual na ficha:
+              {{ conflict.patient[field] || 'vazio' }}
+            </li>
+          }
+        </ul>
+      </div>
+      <div
+        class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+      >
+        <button type="button" gfButton variant="secondary" (click)="resolveContacts(true)">
+          Usar os valores da ficha
+        </button>
+        <button type="button" gfButton variant="secondary" (click)="resolveContacts(false)">
+          Manter os meus valores
+        </button>
+      </div>
+    }
+    @if (refreshNotice()) {
+      <p class="text-xs/copy font-normal text-muted" role="status">{{ refreshNotice() }}</p>
+    }
+    @if (error()) {
+      <p
+        class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+        role="alert"
+      >
+        {{ error() }}
+      </p>
+    }
+    @if (refreshRequired()) {
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="busy()"
+        (click)="retryPatientRefresh()"
+      >
+        {{ busy() ? 'A atualizar…' : 'Atualizar ficha' }}
       </button>
-      <button type="button" gfButton variant="secondary" (click)="resolveContacts(false)">
-        Manter os meus valores
-      </button>
-    </div>
-    } @if (refreshNotice()) {
-    <p class="text-xs/copy font-normal text-muted" role="status">{{ refreshNotice() }}</p>
-    } @if (error()) {
-    <p
-      class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
-      role="alert"
-    >
-      {{ error() }}
-    </p>
-    } @if (refreshRequired()) {
-    <button
-      gfButton
-      variant="secondary"
-      type="button"
-      [disabled]="busy()"
-      (click)="retryPatientRefresh()"
-    >
-      {{ busy() ? 'A atualizar…' : 'Atualizar ficha' }}
-    </button>
     }
     <div
       class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
@@ -199,34 +212,34 @@
     </div>
   </form>
   @if (confirmDiscard()) {
-  <gf-dialog
-    [title]="patient() ? 'Descartar alterações?' : 'Descartar cliente?'"
-    [busy]="busy()"
-    (closed)="confirmDiscard.set(false)"
-  >
-    <p class="m-0">Os dados que introduziu ainda não foram guardados e serão perdidos.</p>
-    <div
-      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    <gf-dialog
+      [title]="patient() ? 'Descartar alterações?' : 'Descartar cliente?'"
+      [busy]="busy()"
+      (closed)="confirmDiscard.set(false)"
     >
-      <button
-        type="button"
-        gfButton
-        variant="secondary"
-        [disabled]="busy()"
-        (click)="confirmDiscard.set(false)"
+      <p class="m-0">Os dados que introduziu ainda não foram guardados e serão perdidos.</p>
+      <div
+        class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
       >
-        Continuar a editar
-      </button>
-      <button
-        type="button"
-        gfButton
-        variant="danger"
-        [disabled]="busy()"
-        (click)="discardAndClose()"
-      >
-        Descartar e fechar
-      </button>
-    </div>
-  </gf-dialog>
-  }</gf-dialog
->
+        <button
+          type="button"
+          gfButton
+          variant="secondary"
+          [disabled]="busy()"
+          (click)="confirmDiscard.set(false)"
+        >
+          Continuar a editar
+        </button>
+        <button
+          type="button"
+          gfButton
+          variant="danger"
+          [disabled]="busy()"
+          (click)="discardAndClose()"
+        >
+          Descartar e fechar
+        </button>
+      </div>
+    </gf-dialog>
+  }
+</gf-dialog>

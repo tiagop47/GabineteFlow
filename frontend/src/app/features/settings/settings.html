@@ -10,41 +10,41 @@
     class="flex min-w-max gap-1 border-b border-line"
   >
     @for (tab of settingsTabs(); track tab.id; let index = $index) {
-    <button
-      type="button"
-      role="tab"
-      [id]="'settings-tab-' + tab.id"
-      [attr.aria-selected]="activeTab() === tab.id"
-      [attr.aria-controls]="'settings-panel-' + tab.id"
-      [attr.tabindex]="activeTab() === tab.id ? 0 : -1"
-      class="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-t-md border-b-2 px-4 py-2.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-      [class.border-brand-700]="activeTab() === tab.id"
-      [class.bg-brand-50]="activeTab() === tab.id"
-      [class.font-semibold]="activeTab() === tab.id"
-      [class.text-brand-800]="activeTab() === tab.id"
-      [class.border-transparent]="activeTab() !== tab.id"
-      [class.bg-transparent]="activeTab() !== tab.id"
-      [class.font-medium]="activeTab() !== tab.id"
-      [class.text-muted]="activeTab() !== tab.id"
-      [class.hover:bg-subtle]="activeTab() !== tab.id"
-      [class.hover:text-ink]="activeTab() !== tab.id"
-      (click)="selectTab(tab.id)"
-      (keydown)="onTabKeydown($event, index)"
-    >
-      {{ tab.label }}
-    </button>
+      <button
+        type="button"
+        role="tab"
+        [id]="'settings-tab-' + tab.id"
+        [attr.aria-selected]="activeTab() === tab.id"
+        [attr.aria-controls]="'settings-panel-' + tab.id"
+        [attr.tabindex]="activeTab() === tab.id ? 0 : -1"
+        class="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-t-md border-b-2 px-4 py-2.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+        [class.border-brand-700]="activeTab() === tab.id"
+        [class.bg-brand-50]="activeTab() === tab.id"
+        [class.font-semibold]="activeTab() === tab.id"
+        [class.text-brand-800]="activeTab() === tab.id"
+        [class.border-transparent]="activeTab() !== tab.id"
+        [class.bg-transparent]="activeTab() !== tab.id"
+        [class.font-medium]="activeTab() !== tab.id"
+        [class.text-muted]="activeTab() !== tab.id"
+        [class.hover:bg-subtle]="activeTab() !== tab.id"
+        [class.hover:text-ink]="activeTab() !== tab.id"
+        (click)="selectTab(tab.id)"
+        (keydown)="onTabKeydown($event, index)"
+      >
+        {{ tab.label }}
+      </button>
     }
   </div>
 </div>
 
 @if (error()) {
-<gf-alert tone="danger" class="mt-4">
-  {{ error() }}
-  <gf-error-reference [reference]="errorRef()" />
-  <button gfButton variant="secondary" class="mt-2 block" (click)="load()">
-    Atualizar gabinete
-  </button>
-</gf-alert>
+  <gf-alert tone="danger" class="mt-4">
+    {{ error() }}
+    <gf-error-reference [reference]="errorRef()" />
+    <button gfButton variant="secondary" class="mt-2 block" (click)="load()">
+      Atualizar gabinete
+    </button>
+  </gf-alert>
 }
 
 <div
@@ -73,7 +73,7 @@
       <div class="section-title mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
         <h2 id="equipment-heading">Máquinas</h2>
         @if (session.isAdmin()) {
-        <a gfButton variant="secondary" routerLink="/equipamentos">Gerir em Máquinas</a>
+          <a gfButton variant="secondary" routerLink="/equipamentos">Gerir em Máquinas</a>
         }
       </div>
       <p class="text-xs/copy font-normal text-muted">
@@ -95,39 +95,43 @@
         </p>
       </details>
       @if (equipmentError()) {
-      <gf-alert tone="danger" class="mt-3">
-        {{ equipmentError() }}
-        <gf-error-reference [reference]="equipmentErrorRef()" />
-        <button gfButton variant="secondary" class="mt-2 block" (click)="loadEquipment()">
-          Tentar novamente
-        </button>
-      </gf-alert>
+        <gf-alert tone="danger" class="mt-3">
+          {{ equipmentError() }}
+          <gf-error-reference [reference]="equipmentErrorRef()" />
+          <button gfButton variant="secondary" class="mt-2 block" (click)="loadEquipment()">
+            Tentar novamente
+          </button>
+        </gf-alert>
       }
       <div>
         @if (equipmentLoading()) {
-        <p class="sr-only" role="status">A carregar as máquinas.</p>
-        <gf-skeleton shape="block" />
-        } @else { @for (m of equipment(); track m.id) {
-        <div
-          class="flex flex-wrap items-center justify-between gap-3.25 border-b border-line py-4.25 last:border-b-0"
-        >
-          <strong class="min-w-0 flex-1 basis-52 text-sm wrap-anywhere">{{ m.name }}</strong>
-          <gf-badge [tone]="equipmentStateBadge(m).tone">
-            {{ equipmentStateBadge(m).label }}
-          </gf-badge>
-        </div>
-        } @empty { @if (!equipmentError()) {
-        <gf-empty-state
-          title="Ainda não há máquinas"
-          description="Só precisa delas se algum serviço usar uma."
-        >
-          @if (session.isAdmin()) {
-          <a gfButton variant="secondary" class="mt-3" routerLink="/equipamentos">
-            Gerir em Máquinas
-          </a>
+          <p class="sr-only" role="status">A carregar as máquinas.</p>
+          <gf-skeleton shape="block" />
+        } @else {
+          @for (m of equipment(); track m.id) {
+            <div
+              class="flex flex-wrap items-center justify-between gap-3.25 border-b border-line py-4.25 last:border-b-0"
+            >
+              <strong class="min-w-0 flex-1 basis-52 text-sm wrap-anywhere">{{ m.name }}</strong>
+              <gf-badge [tone]="equipmentStateBadge(m).tone">
+                {{ equipmentStateBadge(m).label }}
+              </gf-badge>
+            </div>
+          } @empty {
+            @if (!equipmentError()) {
+              <gf-empty-state
+                title="Ainda não há máquinas"
+                description="Só precisa delas se algum serviço usar uma."
+              >
+                @if (session.isAdmin()) {
+                  <a gfButton variant="secondary" class="mt-3" routerLink="/equipamentos">
+                    Gerir em Máquinas
+                  </a>
+                }
+              </gf-empty-state>
+            }
           }
-        </gf-empty-state>
-        } } }
+        }
       </div>
     </section>
   </div>
@@ -158,30 +162,31 @@
 >
   <div class="mt-4 grid gap-6">
     @if (session.user()?.organizationId) {
-    <section gfCard class="p-6" aria-labelledby="employee-accounts-heading">
-      <h2 id="employee-accounts-heading">Contas de funcionários</h2>
-      <p class="text-xs/copy font-normal text-muted">
-        Crie uma conta de acesso por pessoa e associe-a aos gabinetes onde trabalha.
-      </p>
-      <div class="mt-4 flex flex-wrap gap-2">
-        @if (session.canManageTeam()) {
-        <a gfButton variant="secondary" routerLink="/funcionarios">
-          <gf-icon name="people" />Criar e gerir funcionários
-        </a>
-        } @else {
-        <p class="m-0 text-xs/copy font-normal text-muted">
-          A criação de contas e a gestão de acessos pertencem ao líder da organização.
+      <section gfCard class="p-6" aria-labelledby="employee-accounts-heading">
+        <h2 id="employee-accounts-heading">Contas de funcionários</h2>
+        <p class="text-xs/copy font-normal text-muted">
+          Crie uma conta de acesso por pessoa e associe-a aos gabinetes onde trabalha.
         </p>
-        } @if (session.can('Availability.Manage')) {
-        <a gfButton variant="quiet" routerLink="/horarios">Gerir horários e ausências</a>
-        }
-      </div>
-    </section>
+        <div class="mt-4 flex flex-wrap gap-2">
+          @if (session.canManageTeam()) {
+            <a gfButton variant="secondary" routerLink="/funcionarios">
+              <gf-icon name="people" />Criar e gerir funcionários
+            </a>
+          } @else {
+            <p class="m-0 text-xs/copy font-normal text-muted">
+              A criação de contas e a gestão de acessos pertencem ao líder da organização.
+            </p>
+          }
+          @if (session.can('Availability.Manage')) {
+            <a gfButton variant="quiet" routerLink="/horarios">Gerir horários e ausências</a>
+          }
+        </div>
+      </section>
     } @else {
-    <gf-settings-practitioners-section
-      [types]="types()"
-      (catalogTypeCreated)="appendCatalogType($event)"
-    />
+      <gf-settings-practitioners-section
+        [types]="types()"
+        (catalogTypeCreated)="appendCatalogType($event)"
+      />
     }
   </div>
 </div>
@@ -194,228 +199,232 @@
 >
   <div class="mt-4 grid gap-6">
     @if (loading()) {
-    <p class="sr-only" role="status">A carregar dados do gabinete.</p>
-    <section gfCard class="p-6" aria-hidden="true">
-      <gf-skeleton width="half" />
-      <div class="mt-4 grid gap-3">
-        <gf-skeleton width="three-quarters" />
-        <gf-skeleton width="three-quarters" />
-        <gf-skeleton width="quarter" />
-      </div>
-    </section>
+      <p class="sr-only" role="status">A carregar dados do gabinete.</p>
+      <section gfCard class="p-6" aria-hidden="true">
+        <gf-skeleton width="half" />
+        <div class="mt-4 grid gap-3">
+          <gf-skeleton width="three-quarters" />
+          <gf-skeleton width="three-quarters" />
+          <gf-skeleton width="quarter" />
+        </div>
+      </section>
     } @else {
-    <section gfCard class="p-6" aria-labelledby="workspace-heading">
-      <div class="section-title mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
-        <h2 id="workspace-heading">Identifique o gabinete</h2>
-      </div>
-      @if (workspaceNotice()) {
-      <p
-        class="mb-3 rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-sm text-success"
-        role="status"
-        data-section-notice="gabinete"
-      >
-        {{ workspaceNotice() }}
-      </p>
-      }
-      <p class="text-xs/copy font-normal text-muted">
-        Nome, fuso e impressão deste espaço de trabalho; os clientes são partilhados entre os
-        gabinetes da organização.
-      </p>
-      <form [formGroup]="workspaceForm" (ngSubmit)="saveWorkspace()">
-        <fieldset
-          class="m-0 grid min-w-0 grid-cols-2 gap-4.5 border-0 p-0 compact:grid-cols-1"
-          [disabled]="savingWorkspace() || !workspace()"
-        >
-          <label
-            >Nome do gabinete<input
-              gfField
-              formControlName="name"
-              required
-              maxlength="100"
-              autocomplete="organization"
-              placeholder="Nome do seu gabinete"
-              [attr.aria-invalid]="
-                workspaceForm.controls.name.touched && workspaceForm.controls.name.invalid
-                  ? 'true'
-                  : null
-              "
-              [attr.aria-describedby]="
-                workspaceForm.controls.name.touched && workspaceForm.controls.name.invalid
-                  ? 'workspace-name-error'
-                  : null
-              "
-            />@if (workspaceForm.controls.name.touched && workspaceForm.controls.name.invalid) {
-            <span class="text-xs text-danger" id="workspace-name-error" role="alert">
-              Indique um nome com até 100 caracteres.
-            </span>
-            }</label
+      <section gfCard class="p-6" aria-labelledby="workspace-heading">
+        <div class="section-title mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
+          <h2 id="workspace-heading">Identifique o gabinete</h2>
+        </div>
+        @if (workspaceNotice()) {
+          <p
+            class="mb-3 rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-sm text-success"
+            role="status"
+            data-section-notice="gabinete"
           >
-          <label
-            >Fuso horário<select gfField formControlName="timeZone">
-              <option value="Europe/Lisbon">Portugal continental</option>
-              <option value="Atlantic/Madeira">Madeira</option>
-              <option value="Atlantic/Azores">Açores</option>
-              <option value="UTC">UTC</option>
-            </select></label
-          >
-          <label
-            >Formato do talão<select
-              gfField
-              #ticketFormat
-              [value]="ticketPreset()"
-              (change)="setTicketPreset(ticketFormat.value)"
-            >
-              <option value="80">Rolo de 80 mm</option>
-              <option value="58">Rolo de 58 mm</option>
-              <option value="custom">Largura personalizada</option>
-            </select></label
-          >
-          @if (ticketPreset() === 'custom') {
-          <label
-            >Largura do talão (mm)<input
-              gfField
-              type="number"
-              formControlName="ticketWidthMm"
-              min="40"
-              max="210"
-              step="1"
-              required
-              [attr.aria-invalid]="
-                workspaceForm.controls.ticketWidthMm.touched &&
-                workspaceForm.controls.ticketWidthMm.invalid
-                  ? 'true'
-                  : null
-              "
-              [attr.aria-describedby]="
-                workspaceForm.controls.ticketWidthMm.touched &&
-                workspaceForm.controls.ticketWidthMm.invalid
-                  ? 'workspace-ticket-width-error'
-                  : null
-              "
-            />@if (workspaceForm.controls.ticketWidthMm.touched &&
-            workspaceForm.controls.ticketWidthMm.invalid) {
-            <span class="text-xs text-danger" id="workspace-ticket-width-error" role="alert">
-              Indique uma largura inteira entre 40 e 210 mm.
-            </span>
-            }</label
-          >
-          }
-        </fieldset>
-        <p class="text-xs/copy font-normal text-muted">
-          O fuso define as horas da agenda; a largura do talão é própria deste gabinete.
-        </p>
-        <details class="group">
-          <summary
-            class="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
-          >
-            <gf-icon
-              name="chevron"
-              class="transition-transform duration-150 ease-out group-open:rotate-90"
-            />
-            <span>Saber mais</span>
-          </summary>
-          <p class="mt-1 text-xs/copy font-normal text-muted">
-            A alteração do fuso mantém o instante das marcações existentes, mas pode mudar a hora
-            apresentada. A altura do talão adapta-se ao conteúdo.
+            {{ workspaceNotice() }}
           </p>
-        </details>
-        <div
-          class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-        >
-          <button
-            type="submit"
-            gfButton
-            variant="primary"
+        }
+        <p class="text-xs/copy font-normal text-muted">
+          Nome, fuso e impressão deste espaço de trabalho; os clientes são partilhados entre os
+          gabinetes da organização.
+        </p>
+        <form [formGroup]="workspaceForm" (ngSubmit)="saveWorkspace()">
+          <fieldset
+            class="m-0 grid min-w-0 grid-cols-2 gap-4.5 border-0 p-0 compact:grid-cols-1"
             [disabled]="savingWorkspace() || !workspace()"
           >
-            {{ savingWorkspace() ? 'A guardar…' : 'Guardar espaço de trabalho' }}
-          </button>
-        </div>
-      </form>
-    </section>
-
-    <section gfCard class="p-6" aria-labelledby="modules-heading">
-      <div class="section-title mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
-        <h2 id="modules-heading">Módulos da organização</h2>
-      </div>
-      <p class="text-xs/copy font-normal text-muted">
-        As licenças aplicam-se a todos os gabinetes; a ativação é gerida pela administração da
-        plataforma.
-      </p>
-
-      <div class="modules-grid">
-        <div class="module-card enabled">
-          <div class="module-card-header">
-            <strong>Base</strong>
-            <gf-badge tone="success">Ativo</gf-badge>
-          </div>
-          <p class="mod-desc">
-            Marcações, clientes, ficha clínica, agenda diária e catálogo de serviços.
+            <label
+              >Nome do gabinete<input
+                gfField
+                formControlName="name"
+                required
+                maxlength="100"
+                autocomplete="organization"
+                placeholder="Nome do seu gabinete"
+                [attr.aria-invalid]="
+                  workspaceForm.controls.name.touched && workspaceForm.controls.name.invalid
+                    ? 'true'
+                    : null
+                "
+                [attr.aria-describedby]="
+                  workspaceForm.controls.name.touched && workspaceForm.controls.name.invalid
+                    ? 'workspace-name-error'
+                    : null
+                "
+              />
+              @if (workspaceForm.controls.name.touched && workspaceForm.controls.name.invalid) {
+                <span class="text-xs text-danger" id="workspace-name-error" role="alert">
+                  Indique um nome com até 100 caracteres.
+                </span>
+              }
+            </label>
+            <label
+              >Fuso horário<select gfField formControlName="timeZone">
+                <option value="Europe/Lisbon">Portugal continental</option>
+                <option value="Atlantic/Madeira">Madeira</option>
+                <option value="Atlantic/Azores">Açores</option>
+                <option value="UTC">UTC</option>
+              </select></label
+            >
+            <label
+              >Formato do talão<select
+                gfField
+                #ticketFormat
+                [value]="ticketPreset()"
+                (change)="setTicketPreset(ticketFormat.value)"
+              >
+                <option value="80">Rolo de 80 mm</option>
+                <option value="58">Rolo de 58 mm</option>
+                <option value="custom">Largura personalizada</option>
+              </select></label
+            >
+            @if (ticketPreset() === 'custom') {
+              <label
+                >Largura do talão (mm)<input
+                  gfField
+                  type="number"
+                  formControlName="ticketWidthMm"
+                  min="40"
+                  max="210"
+                  step="1"
+                  required
+                  [attr.aria-invalid]="
+                    workspaceForm.controls.ticketWidthMm.touched &&
+                    workspaceForm.controls.ticketWidthMm.invalid
+                      ? 'true'
+                      : null
+                  "
+                  [attr.aria-describedby]="
+                    workspaceForm.controls.ticketWidthMm.touched &&
+                    workspaceForm.controls.ticketWidthMm.invalid
+                      ? 'workspace-ticket-width-error'
+                      : null
+                  "
+                />
+                @if (
+                  workspaceForm.controls.ticketWidthMm.touched &&
+                  workspaceForm.controls.ticketWidthMm.invalid
+                ) {
+                  <span class="text-xs text-danger" id="workspace-ticket-width-error" role="alert">
+                    Indique uma largura inteira entre 40 e 210 mm.
+                  </span>
+                }
+              </label>
+            }
+          </fieldset>
+          <p class="text-xs/copy font-normal text-muted">
+            O fuso define as horas da agenda; a largura do talão é própria deste gabinete.
           </p>
-        </div>
-
-        <div class="module-card" [class.enabled]="session.hasModule('Communications')">
-          <div class="module-card-header">
-            <strong>Comunicações</strong>
-            <gf-badge [tone]="session.hasModule('Communications') ? 'success' : 'neutral'">
-              {{ session.hasModule('Communications') ? 'Ativo' : 'Não subscrito' }}
-            </gf-badge>
+          <details class="group">
+            <summary
+              class="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
+            >
+              <gf-icon
+                name="chevron"
+                class="transition-transform duration-150 ease-out group-open:rotate-90"
+              />
+              <span>Saber mais</span>
+            </summary>
+            <p class="mt-1 text-xs/copy font-normal text-muted">
+              A alteração do fuso mantém o instante das marcações existentes, mas pode mudar a hora
+              apresentada. A altura do talão adapta-se ao conteúdo.
+            </p>
+          </details>
+          <div
+            class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+          >
+            <button
+              type="submit"
+              gfButton
+              variant="primary"
+              [disabled]="savingWorkspace() || !workspace()"
+            >
+              {{ savingWorkspace() ? 'A guardar…' : 'Guardar espaço de trabalho' }}
+            </button>
           </div>
-          <p class="mod-desc">
-            Modelos de mensagem, confirmações e lembretes por SMS e email para clientes.
-          </p>
-        </div>
+        </form>
+      </section>
 
-        <div class="module-card" [class.enabled]="session.hasModule('OnlineBooking')">
-          <div class="module-card-header">
-            <strong>Marcação online</strong>
-            <gf-badge [tone]="session.hasModule('OnlineBooking') ? 'success' : 'neutral'">
-              {{ session.hasModule('OnlineBooking') ? 'Ativo' : 'Não subscrito' }}
-            </gf-badge>
+      <section gfCard class="p-6" aria-labelledby="modules-heading">
+        <div class="section-title mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
+          <h2 id="modules-heading">Módulos da organização</h2>
+        </div>
+        <p class="text-xs/copy font-normal text-muted">
+          As licenças aplicam-se a todos os gabinetes; a ativação é gerida pela administração da
+          plataforma.
+        </p>
+
+        <div class="modules-grid">
+          <div class="module-card enabled">
+            <div class="module-card-header">
+              <strong>Base</strong>
+              <gf-badge tone="success">Ativo</gf-badge>
+            </div>
+            <p class="mod-desc">
+              Marcações, clientes, ficha clínica, agenda diária e catálogo de serviços.
+            </p>
           </div>
-          <p class="mod-desc">
-            Página pública de agendamento e Área de cliente para pedidos de marcação.
-          </p>
-        </div>
 
-        <div class="module-card" [class.enabled]="session.hasModule('Reports')">
-          <div class="module-card-header">
-            <strong>Relatórios</strong>
-            <gf-badge [tone]="session.hasModule('Reports') ? 'success' : 'neutral'">
-              {{ session.hasModule('Reports') ? 'Ativo' : 'Não subscrito' }}
-            </gf-badge>
+          <div class="module-card" [class.enabled]="session.hasModule('Communications')">
+            <div class="module-card-header">
+              <strong>Comunicações</strong>
+              <gf-badge [tone]="session.hasModule('Communications') ? 'success' : 'neutral'">
+                {{ session.hasModule('Communications') ? 'Ativo' : 'Não subscrito' }}
+              </gf-badge>
+            </div>
+            <p class="mod-desc">
+              Modelos de mensagem, confirmações e lembretes por SMS e email para clientes.
+            </p>
           </div>
-          <p class="mod-desc">
-            Fecho de caixa cego com dupla conferência, conferência de fecho e produtividade por
-            profissional.
-          </p>
-        </div>
 
-        <div class="module-card" [class.enabled]="session.hasModule('XdSync')">
-          <div class="module-card-header">
-            <strong>Integração XD Software</strong>
-            <gf-badge [tone]="session.hasModule('XdSync') ? 'success' : 'neutral'">
-              {{ session.hasModule('XdSync') ? 'Ativo' : 'Não subscrito' }}
-            </gf-badge>
+          <div class="module-card" [class.enabled]="session.hasModule('OnlineBooking')">
+            <div class="module-card-header">
+              <strong>Marcação online</strong>
+              <gf-badge [tone]="session.hasModule('OnlineBooking') ? 'success' : 'neutral'">
+                {{ session.hasModule('OnlineBooking') ? 'Ativo' : 'Não subscrito' }}
+              </gf-badge>
+            </div>
+            <p class="mod-desc">
+              Página pública de agendamento e Área de cliente para pedidos de marcação.
+            </p>
           </div>
-          <p class="mod-desc">
-            Sincronização de clientes com faturação XD, conferência de fecho e vendas por
-            colaborador.
-          </p>
-        </div>
-      </div>
 
-      <div class="mt-4 flex justify-end">
-        <a
-          routerLink="/modulos"
-          gfButton
-          variant="quiet"
-          class="inline-flex items-center gap-1.5 no-underline"
-        >
-          Ver detalhes das licenças
-        </a>
-      </div>
-    </section>
+          <div class="module-card" [class.enabled]="session.hasModule('Reports')">
+            <div class="module-card-header">
+              <strong>Relatórios</strong>
+              <gf-badge [tone]="session.hasModule('Reports') ? 'success' : 'neutral'">
+                {{ session.hasModule('Reports') ? 'Ativo' : 'Não subscrito' }}
+              </gf-badge>
+            </div>
+            <p class="mod-desc">
+              Fecho de caixa cego com dupla conferência, conferência de fecho e produtividade por
+              profissional.
+            </p>
+          </div>
+
+          <div class="module-card" [class.enabled]="session.hasModule('XdSync')">
+            <div class="module-card-header">
+              <strong>Integração XD Software</strong>
+              <gf-badge [tone]="session.hasModule('XdSync') ? 'success' : 'neutral'">
+                {{ session.hasModule('XdSync') ? 'Ativo' : 'Não subscrito' }}
+              </gf-badge>
+            </div>
+            <p class="mod-desc">
+              Sincronização de clientes com faturação XD, conferência de fecho e vendas por
+              colaborador.
+            </p>
+          </div>
+        </div>
+
+        <div class="mt-4 flex justify-end">
+          <a
+            routerLink="/modulos"
+            gfButton
+            variant="quiet"
+            class="inline-flex items-center gap-1.5 no-underline"
+          >
+            Ver detalhes das licenças
+          </a>
+        </div>
+      </section>
     }
   </div>
 </div>

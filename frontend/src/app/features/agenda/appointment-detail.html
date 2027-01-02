@@ -1,711 +1,867 @@
 <gf-dialog title="Detalhes da marcação" [busy]="busy()" (closed)="requestClose()">
   @if (error(); as message) {
-  <gf-alert tone="danger" class="mb-4">
-    <p #errorMessageElement tabindex="-1" class="m-0 wrap-anywhere">{{ message }}</p>
-    @if (rescheduleConflict() === 'reload') {
-    <p class="mt-2 mb-0">Atualize a marcação para comparar o horário atual com o seu rascunho.</p>
-    }
-    <button
-      gfButton
-      variant="secondary"
-      class="mt-2"
-      [disabled]="busy() || loading()"
-      (click)="reload()"
-    >
-      Atualizar dados da marcação
-    </button>
-  </gf-alert>
-  } @if (loading()) {
-  <p class="sr-only" role="status">A carregar a marcação.</p>
-  <div aria-hidden="true" data-detail-skeleton>
-    <gf-skeleton width="half" />
-    <gf-skeleton class="mt-2" width="quarter" />
-    <div class="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
-      @for (item of [1, 2, 3, 4]; track item) {
-      <div><gf-skeleton width="quarter" /><gf-skeleton class="mt-2" width="three-quarters" /></div>
-      }
-    </div>
-  </div>
-  } @else if (data(); as details) {
-  <p class="sr-only" role="status">{{ announcement() }}</p>
-  <div
-    class="detail-title flex items-start justify-between gap-3.75 [&_a]:text-sm [&_h3]:mb-1 [&_h3]:text-xl [&_h3]:font-semibold"
-  >
-    <div class="min-w-0">
-      <h3 #detailHeading tabindex="-1" class="m-0 wrap-anywhere">
-        @if (session.can('Patients.Manage') && !hasUncertainPayment()) {
-        <a
-          class="text-xl! font-semibold text-ink no-underline hover:text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-          [href]="patientHref()"
-          (click)="openPatient($event, details.appointment.patientId)"
-          >{{ details.appointment.patientName }}</a
-        >
-        } @else { {{ details.appointment.patientName }} }
-      </h3>
-      <p class="m-0 text-sm wrap-anywhere text-muted">{{ details.appointment.serviceName }}</p>
-    </div>
-    <div class="flex flex-wrap justify-end gap-2">
-      <gf-status [status]="details.appointment.status" />
-      @if (details.appointment.status === 'Scheduled' || details.appointment.status === 'Confirmed')
-      { @switch (details.appointment.attendance) { @case ('Arrived') {
-      <gf-badge tone="info">Na receção · Chegou</gf-badge> } @case ('InService') {
-      <gf-badge tone="success">Em atendimento</gf-badge> } } }
-    </div>
-  </div>
-  @if (details.appointment.rescheduleRequestedAt; as requestedAt) {
-  <gf-alert tone="warning" class="my-3">
-    <strong>Pedido de remarcação pelo cliente</strong>
-    <time class="block" [attr.datetime]="requestedAt">
-      {{ dateTimeLabel(requestedAt, session.timeZone()) }}
-    </time>
-    @if (details.appointment.rescheduleRequestNote; as note) {
-    <p class="mt-1 mb-0 wrap-anywhere whitespace-pre-wrap">{{ note }}</p>
-    }
-  </gf-alert>
-  } @if (notice(); as notification) {
-  <gf-alert tone="info" class="my-3" data-appointment-notice>
-    <p class="m-0">{{ noticeText() }}</p>
-    @if (notification.status === 'none') { @let links = noticeLinks(); @if (links.telHref ||
-    links.whatsappHref || links.mailtoHref) {
-    <div class="mt-2 flex flex-wrap items-center gap-2">
-      @if (links.telHref; as telHref) {
-      <a gfButton variant="secondary" [href]="telHref">Ligar {{ links.phone }}</a>
-      } @if (links.whatsappHref; as waUrl) {
-      <a
-        gfButton
-        variant="secondary"
-        [href]="waUrl"
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Abrir conversa com o cliente no WhatsApp"
-        >Abrir WhatsApp</a
-      >
-      } @if (!links.telHref && links.mailtoHref; as mailHref) {
-      <a gfButton variant="secondary" [href]="mailHref">{{ links.email }}</a>
-      }
-    </div>
-    } }
-  </gf-alert>
-  } @if (session.can('Appointments.Manage')) { @if (canSettleWithPack() && (!paying() ||
-  paymentBlockedByPack())) { @switch (packStatus()) { @case ('failed') {
-  <div class="my-3 flex flex-wrap items-center gap-2">
-    <gf-alert tone="warning">Não foi possível verificar os packs deste cliente.</gf-alert>
-    <button gfButton variant="secondary" type="button" (click)="retryPacks()">
-      Voltar a verificar packs
-    </button>
-    @if (session.can('Finance.Read')) {
-    <button
-      gfButton
-      variant="secondary"
-      type="button"
-      [disabled]="busy()"
-      (click)="chargeWithoutPack()"
-    >
-      Cobrar sem usar pack
-    </button>
-    }
-  </div>
-  } @case ('loaded') { @if (eligiblePacks().length === 0) {
-  <p class="sr-only" role="status">Sem packs elegíveis para esta marcação.</p>
-  } } @case ('noAccess') {
-  <p class="text-xs/copy font-normal text-muted" role="status">
-    Sem acesso aos packs deste cliente.
-  </p>
-  } @default {
-  <p class="text-xs/copy font-normal text-muted" role="status">A verificar packs…</p>
-  } } } @if (paying()) {
-  <form #validationForm [formGroup]="paymentForm" (ngSubmit)="submitPayment()">
-    @let amount = paymentForm.controls.amount; @let method = paymentForm.controls.method; @let
-    amountInvalid = amount.touched && amount.invalid; @let methodInvalid = method.touched &&
-    method.invalid;
-    <h3>Registar pagamento</h3>
-    <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
-      <div class="min-w-0">
-        <label>
-          Valor integral (€)
-          <input
-            gfField
-            type="number"
-            step="0.01"
-            min="0.01"
-            formControlName="amount"
-            required
-            readonly
-            [attr.aria-invalid]="amountInvalid ? true : null"
-            [attr.aria-describedby]="amountInvalid ? 'appointment-payment-amount-error' : null"
-          />
-        </label>
-        @if (amountInvalid) {
-        <p id="appointment-payment-amount-error" class="m-0 mt-1 text-xs/copy text-danger">
-          O valor previsto tem de ser superior a zero para registar o pagamento.
+    <gf-alert tone="danger" class="mb-4">
+      <p #errorMessageElement tabindex="-1" class="m-0 wrap-anywhere">{{ message }}</p>
+      @if (rescheduleConflict() === 'reload') {
+        <p class="mt-2 mb-0">
+          Atualize a marcação para comparar o horário atual com o seu rascunho.
         </p>
-        }
-      </div>
-      <div class="min-w-0">
-        <label>
-          Método de pagamento
-          <select
-            gfField
-            formControlName="method"
-            [attr.disabled]="hasUncertainPayment() ? '' : null"
-            required
-            [attr.aria-invalid]="methodInvalid ? true : null"
-            [attr.aria-describedby]="methodInvalid ? 'appointment-payment-method-error' : null"
-          >
-            @for (opt of paymentMethodOptions; track opt.value) {
-            <option [value]="opt.value">{{ opt.label }}</option>
-            }
-          </select>
-        </label>
-        @if (methodInvalid) {
-        <p id="appointment-payment-method-error" class="m-0 mt-1 text-xs/copy text-danger">
-          Selecione o método de pagamento.
-        </p>
-        }
-      </div>
-    </div>
-    <p class="text-xs/copy font-normal text-muted">
-      O recebimento deve corresponder ao valor previsto da marcação. Pagamentos parciais não são
-      suportados.
-    </p>
-    <label
-      >Notas<input
-        gfField
-        type="text"
-        formControlName="notes"
-        [readOnly]="hasUncertainPayment()"
-        placeholder="Ex: Marcação dentária, talão…"
-    /></label>
-    <div
-      class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
+      }
       <button
         gfButton
         variant="secondary"
-        type="button"
-        [disabled]="busy()"
-        (click)="cancelPayment()"
+        class="mt-2"
+        [disabled]="busy() || loading()"
+        (click)="reload()"
       >
-        Voltar
+        Atualizar dados da marcação
       </button>
-      <button
-        gfButton
-        variant="primary"
-        type="submit"
-        [disabled]="busy() || paymentBlockedByPack()"
-      >
-        {{ busy() ? 'A registar…' : hasUncertainPayment() ? 'Repetir com a mesma referência' :
-        'Confirmar e emitir talão' }}
-      </button>
-    </div>
-  </form>
-  } @else if (details.appointment.status === 'Scheduled' || details.appointment.status ===
-  'Confirmed') { @if (rescheduling()) {
-  <form #validationForm [formGroup]="form" (ngSubmit)="reschedule()">
-    @let start = form.controls.startsAt; @let duration = form.controls.durationMinutes; @let
-    startInvalid = start.touched && start.invalid; @let durationInvalid = duration.touched &&
-    duration.invalid;
-    <h3>Novo horário</h3>
-    @if (rescheduleConflict() === 'confirm') {
-    <gf-alert tone="warning">
-      A marcação foi alterada entretanto. Horário atual no gabinete:
-      <strong
-        >{{ dateLabel(localDate(details.appointment.startsAt, session.timeZone())) }} às {{
-        timeLabel(details.appointment.startsAt, session.timeZone()) }} até {{
-        dateLabel(localDate(details.appointment.endsAt, session.timeZone())) }} às {{
-        timeLabel(details.appointment.endsAt, session.timeZone()) }}</strong
-      >
-      ({{ details.appointment.practitionerName }}). Confira o novo horário antes de confirmar.
     </gf-alert>
-    }
-    <p class="text-xs/copy font-normal text-muted">
-      Pode reagendar para fora do horário habitual. Os conflitos de cliente e profissional continuam
-      a ser verificados.
-    </p>
-    <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
-      <div class="min-w-0">
-        <label>
-          Data e hora
-          <input
-            gfField
-            type="datetime-local"
-            formControlName="startsAt"
-            required
-            [attr.aria-invalid]="startInvalid ? true : null"
-            [attr.aria-describedby]="startInvalid ? 'appointment-reschedule-start-error' : null"
-          />
-        </label>
-        @if (startInvalid) {
-        <p id="appointment-reschedule-start-error" class="m-0 mt-1 text-xs/copy text-danger">
-          {{ start.getError('localTime') || 'Indique a data e a hora.' }}
-        </p>
+  }
+  @if (loading()) {
+    <p class="sr-only" role="status">A carregar a marcação.</p>
+    <div aria-hidden="true" data-detail-skeleton>
+      <gf-skeleton width="half" />
+      <gf-skeleton class="mt-2" width="quarter" />
+      <div class="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+        @for (item of [1, 2, 3, 4]; track item) {
+          <div>
+            <gf-skeleton width="quarter" /><gf-skeleton class="mt-2" width="three-quarters" />
+          </div>
         }
       </div>
+    </div>
+  } @else if (data(); as details) {
+    <p class="sr-only" role="status">{{ announcement() }}</p>
+    <div
+      class="detail-title flex items-start justify-between gap-3.75 [&_a]:text-sm [&_h3]:mb-1 [&_h3]:text-xl [&_h3]:font-semibold"
+    >
       <div class="min-w-0">
-        <label>
-          Duração (minutos)
-          <input
-            gfField
-            type="number"
-            min="5"
-            max="480"
-            formControlName="durationMinutes"
-            required
-            [attr.aria-invalid]="durationInvalid ? true : null"
-            [attr.aria-describedby]="durationInvalid ? 'appointment-reschedule-duration-error' : null"
-          />
-        </label>
-        @if (durationInvalid) {
-        <p id="appointment-reschedule-duration-error" class="m-0 mt-1 text-xs/copy text-danger">
-          Indique uma duração entre 5 e 480 minutos.
-        </p>
-        }
+        <h3 #detailHeading tabindex="-1" class="m-0 wrap-anywhere">
+          @if (session.can('Patients.Manage') && !hasUncertainPayment()) {
+            <a
+              class="text-xl! font-semibold text-ink no-underline hover:text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+              [href]="patientHref()"
+              (click)="openPatient($event, details.appointment.patientId)"
+              >{{ details.appointment.patientName }}</a
+            >
+          } @else {
+            {{ details.appointment.patientName }}
+          }
+        </h3>
+        <p class="m-0 text-sm wrap-anywhere text-muted">{{ details.appointment.serviceName }}</p>
       </div>
-      @if (canChoosePractitioner()) {
-      <div class="col-span-2 min-w-0 compact:col-span-1">
-        <label>
-          Profissional
-          <select gfField formControlName="practitionerId">
-            @for (item of practitionerOptions(); track item.id) {
-            <option [value]="item.id">{{ item.name }}</option>
+      <div class="flex flex-wrap justify-end gap-2">
+        <gf-status [status]="details.appointment.status" />
+        @if (
+          details.appointment.status === 'Scheduled' || details.appointment.status === 'Confirmed'
+        ) {
+          @switch (details.appointment.attendance) {
+            @case ('Arrived') {
+              <gf-badge tone="info">Na receção · Chegou</gf-badge>
             }
-          </select>
-        </label>
-        @if (practitionersLoading()) {
-        <p class="m-0 mt-1 text-xs/copy text-muted" role="status">A carregar profissionais…</p>
-        } @else if (practitionersError(); as loadError) {
-        <div class="mt-1 flex flex-wrap items-center gap-2">
-          <p class="m-0 text-xs/copy text-danger">{{ loadError }}</p>
-          <button gfButton variant="quiet" type="button" (click)="retryPractitioners()">
-            Tentar novamente
-          </button>
-        </div>
+            @case ('InService') {
+              <gf-badge tone="success">Em atendimento</gf-badge>
+            }
+          }
         }
       </div>
-      }
     </div>
-    <div
-      class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
-      <button
-        gfButton
-        variant="secondary"
-        type="button"
-        [disabled]="busy()"
-        (click)="rescheduling.set(false)"
-      >
-        Voltar
-      </button>
-      @if (rescheduleConflict() === 'confirm') {
-      <button
-        gfButton
-        variant="primary"
-        type="button"
-        [disabled]="busy() || form.invalid"
-        (click)="reschedule(true)"
-      >
-        {{ busy() ? 'A guardar…' : 'Confirmar novo horário' }}
-      </button>
-      } @else {
-      <button
-        gfButton
-        variant="primary"
-        type="submit"
-        [disabled]="busy() || rescheduleConflict() === 'reload'"
-      >
-        {{ busy() ? 'A guardar…' : 'Guardar novo horário' }}
-      </button>
-      }
-    </div>
-  </form>
-  } @else if (confirming(); as actionName) {
-  <div class="confirmation rounded-lg bg-subtle p-4 [&_p]:m-0 [&_p]:text-sm">
-    <p>{{ actionNames[actionName] }} para {{ details.appointment.patientName }}?</p>
-    @if (actionName === 'cancel') {
-    <p>
-      {{ dateLabel(localDate(details.appointment.startsAt, session.timeZone())) }} às {{
-      timeLabel(details.appointment.startsAt, session.timeZone()) }}.
-    </p>
-    <p>O cancelamento não pode ser revertido. Se precisar, crie uma nova marcação.</p>
-    } @if (actionName === 'complete' && endsEarly()) {
-    <p>
-      A marcação será concluída agora e o tempo restante ficará livre na agenda. O valor e o
-      pagamento mantêm-se.
-    </p>
-    }
-    <div
-      class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
-      <button
-        #confirmationBack
-        gfButton
-        variant="secondary"
-        [disabled]="busy()"
-        (click)="confirming.set(null)"
-      >
-        Voltar</button
-      ><button
-        gfButton
-        [variant]="actionName === 'cancel' || actionName === 'no-show' ? 'danger' : 'primary'"
-        [disabled]="busy()"
-        (click)="action(actionName)"
-      >
-        {{ busy() ? 'A guardar…' : actionName === 'cancel' ? 'Confirmar cancelamento' : 'Sim,
-        continuar' }}
-      </button>
-    </div>
-  </div>
-  } @else {
-  <div class="action-grid mt-5 grid grid-cols-2 gap-2.5">
-    @if (!details.appointment.attendance || details.appointment.attendance === 'Expected') {
-    <button gfButton variant="primary" [disabled]="busy()" (click)="recordAttendance('Arrived')">
-      Registar chegada
-    </button>
-    } @else if (details.appointment.attendance === 'Arrived') {
-    <button gfButton variant="primary" [disabled]="busy()" (click)="recordAttendance('InService')">
-      Iniciar atendimento
-    </button>
-    } @else if (started()) {
-    <button gfButton variant="primary" [disabled]="busy()" (click)="startConfirmation('complete')">
-      {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir marcação' }}
-    </button>
-    }
-    <button
-      gfButton
-      variant="secondary"
-      type="button"
-      [disabled]="busy()"
-      (click)="startReschedule()"
-    >
-      {{ busy() ? 'A guardar…' : 'Reagendar' }}
-    </button>
-    @if (session.can('Finance.Read') && !details.payment && !details.appointment.paymentRecorded &&
-    (!details.appointment.pendingApproval || hasUncertainPayment())) { @if
-    (details.appointment.expectedPrice === 0) {<button
-      gfButton
-      variant="secondary"
-      [disabled]="busy()"
-      (click)="settleFree()"
-    >
-      Liquidar marcação gratuita (0,00 €)</button
-    >} @else {<button
-      gfButton
-      variant="secondary"
-      [disabled]="busy() || paymentBlockedByPack()"
-      (click)="startPayment()"
-    >
-      {{ busy() ? 'A guardar…' : hasUncertainPayment() ? 'Retomar pagamento' : 'Registar pagamento'
-      }}</button
-    >}} @if (canSettleWithPack() && eligiblePacks().length > 0) { @if (selectedEligiblePack(); as
-    selectedPack) { @if (eligiblePacks().length > 1) {
-    <label class="text-sm"
-      >Pack a utilizar<select
-        gfField
-        class="tabular-nums"
-        (change)="selectedPackId.set($any($event.target).value)"
-      >
-        @for (pack of eligiblePacks(); track pack.id) {
-        <option [value]="pack.id" [selected]="pack.id === selectedPack.id">
-          {{ pack.name }} ({{ pack.remainingSessions }}/{{ pack.grantedSessions }} rest.)
-        </option>
+    @if (details.appointment.rescheduleRequestedAt; as requestedAt) {
+      <gf-alert tone="warning" class="my-3">
+        <strong>Pedido de remarcação pelo cliente</strong>
+        <time class="block" [attr.datetime]="requestedAt">
+          {{ dateTimeLabel(requestedAt, session.timeZone()) }}
+        </time>
+        @if (details.appointment.rescheduleRequestNote; as note) {
+          <p class="mt-1 mb-0 wrap-anywhere whitespace-pre-wrap">{{ note }}</p>
         }
-      </select></label
-    >
+      </gf-alert>
     }
-    <button
-      gfButton
-      variant="secondary"
-      type="button"
-      [disabled]="busy()"
-      (click)="settleWithPack()"
-    >
-      Liquidar com pack (<span class="tabular-nums"
-        >{{ selectedPack.remainingSessions }}/{{ selectedPack.grantedSessions }}</span
-      >
-      rest.)
-    </button>
-    } }
-  </div>
-  <div class="relative mt-3" data-appointment-more (focusout)="leaveMoreActions($event)">
-    <button
-      #moreTrigger
-      gfButton
-      variant="quiet"
-      aria-controls="appointment-more-actions"
-      [attr.aria-expanded]="moreOpen()"
-      (click)="toggleMoreActions()"
-    >
-      Mais ações <gf-icon name="chevronDown" />
-    </button>
-    @if (moreOpen()) {
-    <div
-      #moreActions
-      id="appointment-more-actions"
-      class="absolute left-0 z-20 mt-1 flex w-64 flex-col gap-0.5 rounded-md border border-line bg-surface p-1 text-left shadow-card"
-    >
-      @if (details.appointment.attendance === 'Arrived') {
-      <button
-        gfButton
-        variant="quiet"
-        [disabled]="busy()"
-        (click)="moreOpen.set(false); recordAttendance('Expected')"
-      >
-        Anular chegada
-      </button>
-      } @if (details.appointment.status === 'Scheduled') {
-      <button
-        gfButton
-        variant="quiet"
-        [disabled]="busy()"
-        (click)="moreOpen.set(false); startConfirmation('confirm')"
-      >
-        Confirmar presença
-      </button>
-      } @if (started()) { @if (details.appointment.attendance !== 'InService') {
-      <button
-        gfButton
-        variant="quiet"
-        [disabled]="busy()"
-        (click)="moreOpen.set(false); startConfirmation('complete')"
-      >
-        {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir marcação' }}</button
-      >}<button
-        gfButton
-        variant="quiet"
-        [disabled]="busy()"
-        (click)="moreOpen.set(false); startConfirmation('no-show')"
-      >
-        {{ busy() ? 'A guardar…' : 'Registar falta' }}
-      </button>
-      }
-      <button
-        gfButton
-        variant="quiet"
-        class="text-danger"
-        [disabled]="busy()"
-        (click)="moreOpen.set(false); startConfirmation('cancel')"
-      >
-        {{ busy() ? 'A guardar…' : 'Cancelar marcação' }}
-      </button>
-    </div>
-    }
-  </div>
-  @if (!started()) {
-  <p class="text-xs/copy font-normal text-muted">
-    Pode concluir a marcação e libertar o tempo restante depois da hora de início.
-  </p>
-  } } } @else if (details.appointment.status === 'Completed' && !details.payment &&
-  !details.appointment.paymentRecorded && (session.can('Finance.Read') || (canSettleWithPack() &&
-  eligiblePacks().length > 0))) {
-  <div class="action-grid mt-5 grid grid-cols-2 gap-2.5">
-    @if (session.can('Finance.Read')) { @if (details.appointment.expectedPrice === 0) {
-    <button gfButton variant="primary" type="button" [disabled]="busy()" (click)="settleFree()">
-      Liquidar marcação gratuita (0,00 €)
-    </button>
-    } @else {
-    <button
-      gfButton
-      variant="primary"
-      type="button"
-      [disabled]="busy() || paymentBlockedByPack()"
-      (click)="startPayment()"
-    >
-      {{ busy() ? 'A guardar…' : hasUncertainPayment() ? 'Retomar pagamento' : 'Registar pagamento e
-      emitir talão' }}
-    </button>
-    } } @if (canSettleWithPack() && eligiblePacks().length > 0) { @if (selectedEligiblePack(); as
-    selectedPack) { @if (eligiblePacks().length > 1) {
-    <label class="text-sm"
-      >Pack a utilizar<select
-        gfField
-        class="tabular-nums"
-        (change)="selectedPackId.set($any($event.target).value)"
-      >
-        @for (pack of eligiblePacks(); track pack.id) {
-        <option [value]="pack.id" [selected]="pack.id === selectedPack.id">
-          {{ pack.name }} ({{ pack.remainingSessions }}/{{ pack.grantedSessions }} rest.)
-        </option>
+    @if (notice(); as notification) {
+      <gf-alert tone="info" class="my-3" data-appointment-notice>
+        <p class="m-0">{{ noticeText() }}</p>
+        @if (notification.status === 'none') {
+          @let links = noticeLinks();
+          @if (links.telHref || links.whatsappHref || links.mailtoHref) {
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              @if (links.telHref; as telHref) {
+                <a gfButton variant="secondary" [href]="telHref">Ligar {{ links.phone }}</a>
+              }
+              @if (links.whatsappHref; as waUrl) {
+                <a
+                  gfButton
+                  variant="secondary"
+                  [href]="waUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Abrir conversa com o cliente no WhatsApp"
+                  >Abrir WhatsApp</a
+                >
+              }
+              @if (!links.telHref && links.mailtoHref; as mailHref) {
+                <a gfButton variant="secondary" [href]="mailHref">{{ links.email }}</a>
+              }
+            </div>
+          }
         }
-      </select></label
-    >
+      </gf-alert>
     }
-    <button
-      gfButton
-      variant="secondary"
-      type="button"
-      [disabled]="busy()"
-      (click)="settleWithPack()"
-    >
-      Liquidar com pack (<span class="tabular-nums"
-        >{{ selectedPack.remainingSessions }}/{{ selectedPack.grantedSessions }}</span
-      >
-      rest.)
-    </button>
-    } }
-  </div>
-  } }
-  <dl
-    class="details-grid m-0 grid grid-cols-2 gap-5 py-5.5 compact:gap-3.75 [&_dd]:m-0 [&_dd]:text-sm [&_dt]:mb-1.75 [&_dt]:text-xs [&_dt]:text-muted"
-  >
-    <div>
-      <dt>Contacto do cliente</dt>
-      <dd>
-        @if (details.contact?.phone; as phone) {
-        <div class="inline-flex flex-wrap items-center gap-2">
-          <a [href]="'tel:' + phone">{{ phone }}</a>
+    @if (session.can('Appointments.Manage')) {
+      @if (canSettleWithPack() && (!paying() || paymentBlockedByPack())) {
+        @switch (packStatus()) {
+          @case ('failed') {
+            <div class="my-3 flex flex-wrap items-center gap-2">
+              <gf-alert tone="warning">Não foi possível verificar os packs deste cliente.</gf-alert>
+              <button gfButton variant="secondary" type="button" (click)="retryPacks()">
+                Voltar a verificar packs
+              </button>
+              @if (session.can('Finance.Read')) {
+                <button
+                  gfButton
+                  variant="secondary"
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="chargeWithoutPack()"
+                >
+                  Cobrar sem usar pack
+                </button>
+              }
+            </div>
+          }
+          @case ('loaded') {
+            @if (eligiblePacks().length === 0) {
+              <p class="sr-only" role="status">Sem packs elegíveis para esta marcação.</p>
+            }
+          }
+          @case ('noAccess') {
+            <p class="text-xs/copy font-normal text-muted" role="status">
+              Sem acesso aos packs deste cliente.
+            </p>
+          }
+          @default {
+            <p class="text-xs/copy font-normal text-muted" role="status">A verificar packs…</p>
+          }
+        }
+      }
+      @if (paying()) {
+        <form #validationForm [formGroup]="paymentForm" (ngSubmit)="submitPayment()">
+          @let amount = paymentForm.controls.amount; @let method = paymentForm.controls.method;
+          @let amountInvalid = amount.touched && amount.invalid;
+          @let methodInvalid = method.touched && method.invalid;
+          <h3>Registar pagamento</h3>
+          <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
+            <div class="min-w-0">
+              <label>
+                Valor integral (€)
+                <input
+                  gfField
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  formControlName="amount"
+                  required
+                  readonly
+                  [attr.aria-invalid]="amountInvalid ? true : null"
+                  [attr.aria-describedby]="
+                    amountInvalid ? 'appointment-payment-amount-error' : null
+                  "
+                />
+              </label>
+              @if (amountInvalid) {
+                <p id="appointment-payment-amount-error" class="m-0 mt-1 text-xs/copy text-danger">
+                  O valor previsto tem de ser superior a zero para registar o pagamento.
+                </p>
+              }
+            </div>
+            <div class="min-w-0">
+              <label>
+                Método de pagamento
+                <select
+                  gfField
+                  formControlName="method"
+                  [attr.disabled]="hasUncertainPayment() ? '' : null"
+                  required
+                  [attr.aria-invalid]="methodInvalid ? true : null"
+                  [attr.aria-describedby]="
+                    methodInvalid ? 'appointment-payment-method-error' : null
+                  "
+                >
+                  @for (opt of paymentMethodOptions; track opt.value) {
+                    <option [value]="opt.value">{{ opt.label }}</option>
+                  }
+                </select>
+              </label>
+              @if (methodInvalid) {
+                <p id="appointment-payment-method-error" class="m-0 mt-1 text-xs/copy text-danger">
+                  Selecione o método de pagamento.
+                </p>
+              }
+            </div>
+          </div>
+          <p class="text-xs/copy font-normal text-muted">
+            O recebimento deve corresponder ao valor previsto da marcação. Pagamentos parciais não
+            são suportados.
+          </p>
+          <label
+            >Notas<input
+              gfField
+              type="text"
+              formControlName="notes"
+              [readOnly]="hasUncertainPayment()"
+              placeholder="Ex: Marcação dentária, talão…"
+          /></label>
+          <div
+            class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+          >
+            <button
+              gfButton
+              variant="secondary"
+              type="button"
+              [disabled]="busy()"
+              (click)="cancelPayment()"
+            >
+              Voltar
+            </button>
+            <button
+              gfButton
+              variant="primary"
+              type="submit"
+              [disabled]="busy() || paymentBlockedByPack()"
+            >
+              {{
+                busy()
+                  ? 'A registar…'
+                  : hasUncertainPayment()
+                    ? 'Repetir com a mesma referência'
+                    : 'Confirmar e emitir talão'
+              }}
+            </button>
+          </div>
+        </form>
+      } @else if (
+        details.appointment.status === 'Scheduled' || details.appointment.status === 'Confirmed'
+      ) {
+        @if (rescheduling()) {
+          <form #validationForm [formGroup]="form" (ngSubmit)="reschedule()">
+            @let start = form.controls.startsAt; @let duration = form.controls.durationMinutes;
+            @let startInvalid = start.touched && start.invalid;
+            @let durationInvalid = duration.touched && duration.invalid;
+            <h3>Novo horário</h3>
+            @if (rescheduleConflict() === 'confirm') {
+              <gf-alert tone="warning">
+                A marcação foi alterada entretanto. Horário atual no gabinete:
+                <strong
+                  >{{ dateLabel(localDate(details.appointment.startsAt, session.timeZone())) }} às
+                  {{ timeLabel(details.appointment.startsAt, session.timeZone()) }} até
+                  {{ dateLabel(localDate(details.appointment.endsAt, session.timeZone())) }} às
+                  {{ timeLabel(details.appointment.endsAt, session.timeZone()) }}</strong
+                >
+                ({{ details.appointment.practitionerName }}). Confira o novo horário antes de
+                confirmar.
+              </gf-alert>
+            }
+            <p class="text-xs/copy font-normal text-muted">
+              Pode reagendar para fora do horário habitual. Os conflitos de cliente e profissional
+              continuam a ser verificados.
+            </p>
+            <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
+              <div class="min-w-0">
+                <label>
+                  Data e hora
+                  <input
+                    gfField
+                    type="datetime-local"
+                    formControlName="startsAt"
+                    required
+                    [attr.aria-invalid]="startInvalid ? true : null"
+                    [attr.aria-describedby]="
+                      startInvalid ? 'appointment-reschedule-start-error' : null
+                    "
+                  />
+                </label>
+                @if (startInvalid) {
+                  <p
+                    id="appointment-reschedule-start-error"
+                    class="m-0 mt-1 text-xs/copy text-danger"
+                  >
+                    {{ start.getError('localTime') || 'Indique a data e a hora.' }}
+                  </p>
+                }
+              </div>
+              <div class="min-w-0">
+                <label>
+                  Duração (minutos)
+                  <input
+                    gfField
+                    type="number"
+                    min="5"
+                    max="480"
+                    formControlName="durationMinutes"
+                    required
+                    [attr.aria-invalid]="durationInvalid ? true : null"
+                    [attr.aria-describedby]="
+                      durationInvalid ? 'appointment-reschedule-duration-error' : null
+                    "
+                  />
+                </label>
+                @if (durationInvalid) {
+                  <p
+                    id="appointment-reschedule-duration-error"
+                    class="m-0 mt-1 text-xs/copy text-danger"
+                  >
+                    Indique uma duração entre 5 e 480 minutos.
+                  </p>
+                }
+              </div>
+              @if (canChoosePractitioner()) {
+                <div class="col-span-2 min-w-0 compact:col-span-1">
+                  <label>
+                    Profissional
+                    <select gfField formControlName="practitionerId">
+                      @for (item of practitionerOptions(); track item.id) {
+                        <option [value]="item.id">{{ item.name }}</option>
+                      }
+                    </select>
+                  </label>
+                  @if (practitionersLoading()) {
+                    <p class="m-0 mt-1 text-xs/copy text-muted" role="status">
+                      A carregar profissionais…
+                    </p>
+                  } @else if (practitionersError(); as loadError) {
+                    <div class="mt-1 flex flex-wrap items-center gap-2">
+                      <p class="m-0 text-xs/copy text-danger">{{ loadError }}</p>
+                      <button gfButton variant="quiet" type="button" (click)="retryPractitioners()">
+                        Tentar novamente
+                      </button>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+            <div
+              class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+            >
+              <button
+                gfButton
+                variant="secondary"
+                type="button"
+                [disabled]="busy()"
+                (click)="rescheduling.set(false)"
+              >
+                Voltar
+              </button>
+              @if (rescheduleConflict() === 'confirm') {
+                <button
+                  gfButton
+                  variant="primary"
+                  type="button"
+                  [disabled]="busy() || form.invalid"
+                  (click)="reschedule(true)"
+                >
+                  {{ busy() ? 'A guardar…' : 'Confirmar novo horário' }}
+                </button>
+              } @else {
+                <button
+                  gfButton
+                  variant="primary"
+                  type="submit"
+                  [disabled]="busy() || rescheduleConflict() === 'reload'"
+                >
+                  {{ busy() ? 'A guardar…' : 'Guardar novo horário' }}
+                </button>
+              }
+            </div>
+          </form>
+        } @else if (confirming(); as actionName) {
+          <div class="confirmation rounded-lg bg-subtle p-4 [&_p]:m-0 [&_p]:text-sm">
+            <p>{{ actionNames[actionName] }} para {{ details.appointment.patientName }}?</p>
+            @if (actionName === 'cancel') {
+              <p>
+                {{ dateLabel(localDate(details.appointment.startsAt, session.timeZone())) }} às
+                {{ timeLabel(details.appointment.startsAt, session.timeZone()) }}.
+              </p>
+              <p>O cancelamento não pode ser revertido. Se precisar, crie uma nova marcação.</p>
+            }
+            @if (actionName === 'complete' && endsEarly()) {
+              <p>
+                A marcação será concluída agora e o tempo restante ficará livre na agenda. O valor e
+                o pagamento mantêm-se.
+              </p>
+            }
+            <div
+              class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+            >
+              <button
+                #confirmationBack
+                gfButton
+                variant="secondary"
+                [disabled]="busy()"
+                (click)="confirming.set(null)"
+              >
+                Voltar</button
+              ><button
+                gfButton
+                [variant]="
+                  actionName === 'cancel' || actionName === 'no-show' ? 'danger' : 'primary'
+                "
+                [disabled]="busy()"
+                (click)="action(actionName)"
+              >
+                {{
+                  busy()
+                    ? 'A guardar…'
+                    : actionName === 'cancel'
+                      ? 'Confirmar cancelamento'
+                      : 'Sim,
+        continuar'
+                }}
+              </button>
+            </div>
+          </div>
+        } @else {
+          <div class="action-grid mt-5 grid grid-cols-2 gap-2.5">
+            @if (!details.appointment.attendance || details.appointment.attendance === 'Expected') {
+              <button
+                gfButton
+                variant="primary"
+                [disabled]="busy()"
+                (click)="recordAttendance('Arrived')"
+              >
+                Registar chegada
+              </button>
+            } @else if (details.appointment.attendance === 'Arrived') {
+              <button
+                gfButton
+                variant="primary"
+                [disabled]="busy()"
+                (click)="recordAttendance('InService')"
+              >
+                Iniciar atendimento
+              </button>
+            } @else if (started()) {
+              <button
+                gfButton
+                variant="primary"
+                [disabled]="busy()"
+                (click)="startConfirmation('complete')"
+              >
+                {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir marcação' }}
+              </button>
+            }
+            <button
+              gfButton
+              variant="secondary"
+              type="button"
+              [disabled]="busy()"
+              (click)="startReschedule()"
+            >
+              {{ busy() ? 'A guardar…' : 'Reagendar' }}
+            </button>
+            @if (
+              session.can('Finance.Read') &&
+              !details.payment &&
+              !details.appointment.paymentRecorded &&
+              (!details.appointment.pendingApproval || hasUncertainPayment())
+            ) {
+              @if (details.appointment.expectedPrice === 0) {
+                <button gfButton variant="secondary" [disabled]="busy()" (click)="settleFree()">
+                  Liquidar marcação gratuita (0,00 €)
+                </button>
+              } @else {
+                <button
+                  gfButton
+                  variant="secondary"
+                  [disabled]="busy() || paymentBlockedByPack()"
+                  (click)="startPayment()"
+                >
+                  {{
+                    busy()
+                      ? 'A guardar…'
+                      : hasUncertainPayment()
+                        ? 'Retomar pagamento'
+                        : 'Registar pagamento'
+                  }}
+                </button>
+              }
+            }
+            @if (canSettleWithPack() && eligiblePacks().length > 0) {
+              @if (selectedEligiblePack(); as selectedPack) {
+                @if (eligiblePacks().length > 1) {
+                  <label class="text-sm"
+                    >Pack a utilizar<select
+                      gfField
+                      class="tabular-nums"
+                      (change)="selectedPackId.set($any($event.target).value)"
+                    >
+                      @for (pack of eligiblePacks(); track pack.id) {
+                        <option [value]="pack.id" [selected]="pack.id === selectedPack.id">
+                          {{ pack.name }} ({{ pack.remainingSessions }}/{{ pack.grantedSessions }}
+                          rest.)
+                        </option>
+                      }
+                    </select></label
+                  >
+                }
+                <button
+                  gfButton
+                  variant="secondary"
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="settleWithPack()"
+                >
+                  Liquidar com pack (<span class="tabular-nums"
+                    >{{ selectedPack.remainingSessions }}/{{ selectedPack.grantedSessions }}</span
+                  >
+                  rest.)
+                </button>
+              }
+            }
+          </div>
+          <div class="relative mt-3" data-appointment-more (focusout)="leaveMoreActions($event)">
+            <button
+              #moreTrigger
+              gfButton
+              variant="quiet"
+              aria-controls="appointment-more-actions"
+              [attr.aria-expanded]="moreOpen()"
+              (click)="toggleMoreActions()"
+            >
+              Mais ações <gf-icon name="chevronDown" />
+            </button>
+            @if (moreOpen()) {
+              <div
+                #moreActions
+                id="appointment-more-actions"
+                class="absolute left-0 z-20 mt-1 flex w-64 flex-col gap-0.5 rounded-md border border-line bg-surface p-1 text-left shadow-card"
+              >
+                @if (details.appointment.attendance === 'Arrived') {
+                  <button
+                    gfButton
+                    variant="quiet"
+                    [disabled]="busy()"
+                    (click)="moreOpen.set(false); recordAttendance('Expected')"
+                  >
+                    Anular chegada
+                  </button>
+                }
+                @if (details.appointment.status === 'Scheduled') {
+                  <button
+                    gfButton
+                    variant="quiet"
+                    [disabled]="busy()"
+                    (click)="moreOpen.set(false); startConfirmation('confirm')"
+                  >
+                    Confirmar presença
+                  </button>
+                }
+                @if (started()) {
+                  @if (details.appointment.attendance !== 'InService') {
+                    <button
+                      gfButton
+                      variant="quiet"
+                      [disabled]="busy()"
+                      (click)="moreOpen.set(false); startConfirmation('complete')"
+                    >
+                      {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir marcação' }}
+                    </button>
+                  }
+                  <button
+                    gfButton
+                    variant="quiet"
+                    [disabled]="busy()"
+                    (click)="moreOpen.set(false); startConfirmation('no-show')"
+                  >
+                    {{ busy() ? 'A guardar…' : 'Registar falta' }}
+                  </button>
+                }
+                <button
+                  gfButton
+                  variant="quiet"
+                  class="text-danger"
+                  [disabled]="busy()"
+                  (click)="moreOpen.set(false); startConfirmation('cancel')"
+                >
+                  {{ busy() ? 'A guardar…' : 'Cancelar marcação' }}
+                </button>
+              </div>
+            }
+          </div>
+          @if (!started()) {
+            <p class="text-xs/copy font-normal text-muted">
+              Pode concluir a marcação e libertar o tempo restante depois da hora de início.
+            </p>
+          }
+        }
+      } @else if (
+        details.appointment.status === 'Completed' &&
+        !details.payment &&
+        !details.appointment.paymentRecorded &&
+        (session.can('Finance.Read') || (canSettleWithPack() && eligiblePacks().length > 0))
+      ) {
+        <div class="action-grid mt-5 grid grid-cols-2 gap-2.5">
+          @if (session.can('Finance.Read')) {
+            @if (details.appointment.expectedPrice === 0) {
+              <button
+                gfButton
+                variant="primary"
+                type="button"
+                [disabled]="busy()"
+                (click)="settleFree()"
+              >
+                Liquidar marcação gratuita (0,00 €)
+              </button>
+            } @else {
+              <button
+                gfButton
+                variant="primary"
+                type="button"
+                [disabled]="busy() || paymentBlockedByPack()"
+                (click)="startPayment()"
+              >
+                {{
+                  busy()
+                    ? 'A guardar…'
+                    : hasUncertainPayment()
+                      ? 'Retomar pagamento'
+                      : 'Registar pagamento e
+      emitir talão'
+                }}
+              </button>
+            }
+          }
+          @if (canSettleWithPack() && eligiblePacks().length > 0) {
+            @if (selectedEligiblePack(); as selectedPack) {
+              @if (eligiblePacks().length > 1) {
+                <label class="text-sm"
+                  >Pack a utilizar<select
+                    gfField
+                    class="tabular-nums"
+                    (change)="selectedPackId.set($any($event.target).value)"
+                  >
+                    @for (pack of eligiblePacks(); track pack.id) {
+                      <option [value]="pack.id" [selected]="pack.id === selectedPack.id">
+                        {{ pack.name }} ({{ pack.remainingSessions }}/{{ pack.grantedSessions }}
+                        rest.)
+                      </option>
+                    }
+                  </select></label
+                >
+              }
+              <button
+                gfButton
+                variant="secondary"
+                type="button"
+                [disabled]="busy()"
+                (click)="settleWithPack()"
+              >
+                Liquidar com pack (<span class="tabular-nums"
+                  >{{ selectedPack.remainingSessions }}/{{ selectedPack.grantedSessions }}</span
+                >
+                rest.)
+              </button>
+            }
+          }
         </div>
-        } @else {
-        <span>Telefone não indicado</span>
-        } @if (details.contact?.email; as email) {<a class="block" [href]="'mailto:' + email"
-          >{{ email }}</a
-        >} @if (whatsappConfirmationUrl(); as waUrl) {
-        <a
-          gfButton
-          variant="quiet"
-          class="mt-1"
-          [href]="waUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          ><gf-icon name="message" /> Confirmar por WhatsApp<span class="sr-only">
-            — {{ details.appointment.patientName }} (abre numa nova janela)</span
-          ></a
-        >
-        } @else {
-        <gf-whatsapp-contact [phone]="details.contact?.phone" />
-        }
-      </dd>
-    </div>
-    <div>
-      <dt>Data</dt>
-      <dd>{{ dateLabel(localDate(details.appointment.startsAt, session.timeZone()), true) }}</dd>
-    </div>
-    <div>
-      <dt>Horário</dt>
-      <dd class="tabular-nums">
-        {{ timeLabel(details.appointment.startsAt, session.timeZone()) }} – {{
-        timeLabel(details.appointment.endsAt, session.timeZone()) }}
-      </dd>
-    </div>
-    <div>
-      <dt>Profissional</dt>
-      <dd>{{ details.appointment.practitionerName }}</dd>
-    </div>
-    @if (session.can('Finance.Read')) {
-    <div>
-      <dt>Valor previsto</dt>
-      <dd>{{ euros(details.appointment.expectedPrice ?? 0) }}</dd>
-    </div>
+      }
     }
-  </dl>
-  @if (!details.appointment.clinicalAccessAuthorized && !details.appointment.pendingApproval &&
-  details.appointment.status !== 'Cancelled') {
-  <div class="mb-5 border-y border-line py-4.5 text-xs [&_p]:my-2">
-    <p>
-      O acesso clínico deste profissional ao cliente aguarda autorização da receção ou
-      administração.
-    </p>
-    @if (!session.ownAgendaOnly() && session.can('Patients.Manage')) {
-    <button gfButton variant="secondary" [disabled]="busy()" (click)="authorizeClinicalAccess()">
-      Autorizar acesso clínico
-    </button>
-    }
-  </div>
-  } @if (!session.ownAgendaOnly() && details.appointment.administrativeNotes) {
-  <p class="rounded-lg bg-subtle p-3.5 text-sm whitespace-pre-wrap">
-    {{ details.appointment.administrativeNotes }}
-  </p>
-  } @if (!session.ownAgendaOnly()) { @if (details.xd.status === 'Available' || details.xd.status ===
-  'NotLinked') {
-  <p class="m-0 mt-3 text-xs text-muted">{{ xdLabels[details.xd.status] }}</p>
-  } @else {
-  <div class="mb-5 border-y border-line py-4.5 text-xs [&_p]:my-2">
-    <strong>Ligação ao XD</strong>
-    <p>{{ xdLabels[details.xd.status] || 'Ligação por verificar.' }}</p>
-    @if (details.xd.customer; as customer) {
-    <p>{{ customer.name }} · {{ customer.key }}</p>
-    }<span class="text-xs/copy font-normal text-muted">A faturação é efetuada no XD.</span>
-  </div>
-  } } @if (session.can('Finance.Read') && details.payment; as payment) {
-  <gf-alert tone="success" class="my-3">
-    <strong>Pagamento registado · {{ euros(payment.amount) }}</strong>
-    <p class="my-2">{{ payment.notice || 'O recebimento desta marcação já está guardado.' }}</p>
-    <button gfButton variant="secondary" [disabled]="busy()" (click)="reprintPayment()">
-      Reimprimir talão
-    </button>
-  </gf-alert>
-  } @else if ( session.can('Finance.Read') && details.appointment.paymentRecorded &&
-  !settlePackResult() ) {
-  <gf-alert tone="success" class="my-3">
-    @if (details.appointment.expectedPrice === 0) {
-    <strong>Marcação liquidada · 0,00 € (isenta)</strong>
-    <p class="my-2">Esta marcação foi liquidada como gratuita/isenta de cobrança.</p>
-    } @else {
-    <strong>Pagamento registado</strong>
-    <p class="my-2">O detalhe do recibo não está disponível. Atualize os dados para o consultar.</p>
-    <button gfButton variant="secondary" [disabled]="busy()" (click)="reload()">
-      Atualizar dados
-    </button>
-    }
-  </gf-alert>
-  } @if (settlePackResult(); as settled) {
-  <gf-alert tone="success">
-    Sessão descontada do pack — restam
-    <span class="tabular-nums"
-      >{{ settled.remainingSessions }} de {{ settled.grantedSessions }}</span
+    <dl
+      class="details-grid m-0 grid grid-cols-2 gap-5 py-5.5 compact:gap-3.75 [&_dd]:m-0 [&_dd]:text-sm [&_dt]:mb-1.75 [&_dt]:text-xs [&_dt]:text-muted"
     >
-    sessões.@if (settled.remainingSessions <= 2) {
-    <span class="block text-sm">Saldo baixo: considere renovar o pack.</span>
+      <div>
+        <dt>Contacto do cliente</dt>
+        <dd>
+          @if (details.contact?.phone; as phone) {
+            <div class="inline-flex flex-wrap items-center gap-2">
+              <a [href]="'tel:' + phone">{{ phone }}</a>
+            </div>
+          } @else {
+            <span>Telefone não indicado</span>
+          }
+          @if (details.contact?.email; as email) {
+            <a class="block" [href]="'mailto:' + email">{{ email }}</a>
+          }
+          @if (whatsappConfirmationUrl(); as waUrl) {
+            <a
+              gfButton
+              variant="quiet"
+              class="mt-1"
+              [href]="waUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              ><gf-icon name="message" /> Confirmar por WhatsApp<span class="sr-only">
+                — {{ details.appointment.patientName }} (abre numa nova janela)</span
+              ></a
+            >
+          } @else {
+            <gf-whatsapp-contact [phone]="details.contact?.phone" />
+          }
+        </dd>
+      </div>
+      <div>
+        <dt>Data</dt>
+        <dd>{{ dateLabel(localDate(details.appointment.startsAt, session.timeZone()), true) }}</dd>
+      </div>
+      <div>
+        <dt>Horário</dt>
+        <dd class="tabular-nums">
+          {{ timeLabel(details.appointment.startsAt, session.timeZone()) }} –
+          {{ timeLabel(details.appointment.endsAt, session.timeZone()) }}
+        </dd>
+      </div>
+      <div>
+        <dt>Profissional</dt>
+        <dd>{{ details.appointment.practitionerName }}</dd>
+      </div>
+      @if (session.can('Finance.Read')) {
+        <div>
+          <dt>Valor previsto</dt>
+          <dd>{{ euros(details.appointment.expectedPrice ?? 0) }}</dd>
+        </div>
+      }
+    </dl>
+    @if (
+      !details.appointment.clinicalAccessAuthorized &&
+      !details.appointment.pendingApproval &&
+      details.appointment.status !== 'Cancelled'
+    ) {
+      <div class="mb-5 border-y border-line py-4.5 text-xs [&_p]:my-2">
+        <p>
+          O acesso clínico deste profissional ao cliente aguarda autorização da receção ou
+          administração.
+        </p>
+        @if (!session.ownAgendaOnly() && session.can('Patients.Manage')) {
+          <button
+            gfButton
+            variant="secondary"
+            [disabled]="busy()"
+            (click)="authorizeClinicalAccess()"
+          >
+            Autorizar acesso clínico
+          </button>
+        }
+      </div>
     }
-  </gf-alert>
-  } @if (!loading() && data(); as own) { @if (canViewClinicalPreIntake()) {
-  <gf-appointment-pre-intake [appointmentId]="own.appointment.id" />
-  } @if ( !session.isAdmin() && (session.user()?.roles ?? []).includes('Practitioner') &&
-  own.appointment.clinicalAccessAuthorized ) {
-  <gf-own-clinical-records
-    [patientId]="own.appointment.patientId"
-    [practitionerId]="own.appointment.practitionerId"
-  />
-  } } }
+    @if (!session.ownAgendaOnly() && details.appointment.administrativeNotes) {
+      <p class="rounded-lg bg-subtle p-3.5 text-sm whitespace-pre-wrap">
+        {{ details.appointment.administrativeNotes }}
+      </p>
+    }
+    @if (!session.ownAgendaOnly()) {
+      @if (details.xd.status === 'Available' || details.xd.status === 'NotLinked') {
+        <p class="m-0 mt-3 text-xs text-muted">{{ xdLabels[details.xd.status] }}</p>
+      } @else {
+        <div class="mb-5 border-y border-line py-4.5 text-xs [&_p]:my-2">
+          <strong>Ligação ao XD</strong>
+          <p>{{ xdLabels[details.xd.status] || 'Ligação por verificar.' }}</p>
+          @if (details.xd.customer; as customer) {
+            <p>{{ customer.name }} · {{ customer.key }}</p>
+          }
+          <span class="text-xs/copy font-normal text-muted">A faturação é efetuada no XD.</span>
+        </div>
+      }
+    }
+    @if (session.can('Finance.Read') && details.payment; as payment) {
+      <gf-alert tone="success" class="my-3">
+        <strong>Pagamento registado · {{ euros(payment.amount) }}</strong>
+        <p class="my-2">{{ payment.notice || 'O recebimento desta marcação já está guardado.' }}</p>
+        <button gfButton variant="secondary" [disabled]="busy()" (click)="reprintPayment()">
+          Reimprimir talão
+        </button>
+      </gf-alert>
+    } @else if (
+      session.can('Finance.Read') && details.appointment.paymentRecorded && !settlePackResult()
+    ) {
+      <gf-alert tone="success" class="my-3">
+        @if (details.appointment.expectedPrice === 0) {
+          <strong>Marcação liquidada · 0,00 € (isenta)</strong>
+          <p class="my-2">Esta marcação foi liquidada como gratuita/isenta de cobrança.</p>
+        } @else {
+          <strong>Pagamento registado</strong>
+          <p class="my-2">
+            O detalhe do recibo não está disponível. Atualize os dados para o consultar.
+          </p>
+          <button gfButton variant="secondary" [disabled]="busy()" (click)="reload()">
+            Atualizar dados
+          </button>
+        }
+      </gf-alert>
+    }
+    @if (settlePackResult(); as settled) {
+      <gf-alert tone="success">
+        Sessão descontada do pack — restam
+        <span class="tabular-nums"
+          >{{ settled.remainingSessions }} de {{ settled.grantedSessions }}</span
+        >
+        sessões.
+        @if (settled.remainingSessions <= 2) {
+          <span class="block text-sm">Saldo baixo: considere renovar o pack.</span>
+        }
+      </gf-alert>
+    }
+    @if (!loading() && data(); as own) {
+      @if (canViewClinicalPreIntake()) {
+        <gf-appointment-pre-intake [appointmentId]="own.appointment.id" />
+      }
+      @if (
+        !session.isAdmin() &&
+        (session.user()?.roles ?? []).includes('Practitioner') &&
+        own.appointment.clinicalAccessAuthorized
+      ) {
+        <gf-own-clinical-records
+          [patientId]="own.appointment.patientId"
+          [practitionerId]="own.appointment.practitionerId"
+        />
+      }
+    }
+  }
 </gf-dialog>
 
 @if (confirmDiscard()) {
-<gf-dialog title="Descartar alterações?" [busy]="busy()" (closed)="dismissDiscard()">
-  @if (hasUncertainPayment()) {
-  <p class="m-0">
-    O pagamento pode ter ficado registado e ainda não foi confirmado. Ao fechar, perde a
-    possibilidade de o repetir aqui com a mesma proteção contra duplicação.
-  </p>
-  } @else {
-  <p class="m-0">As alterações que introduziu ainda não foram guardadas e serão perdidas.</p>
-  }
-  <div
-    class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-  >
-    <button
-      gfButton
-      variant="secondary"
-      type="button"
-      [disabled]="busy()"
-      (click)="dismissDiscard()"
+  <gf-dialog title="Descartar alterações?" [busy]="busy()" (closed)="dismissDiscard()">
+    @if (hasUncertainPayment()) {
+      <p class="m-0">
+        O pagamento pode ter ficado registado e ainda não foi confirmado. Ao fechar, perde a
+        possibilidade de o repetir aqui com a mesma proteção contra duplicação.
+      </p>
+    } @else {
+      <p class="m-0">As alterações que introduziu ainda não foram guardadas e serão perdidas.</p>
+    }
+    <div
+      class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
     >
-      Continuar a editar
-    </button>
-    <button gfButton variant="danger" type="button" [disabled]="busy()" (click)="discardAndClose()">
-      Descartar e fechar
-    </button>
-  </div>
-</gf-dialog>
-} @if (session.can('Finance.Read') && paymentTicket(); as ticket) {
-<gf-thermal-ticket
-  type="payment"
-  [clinicName]="session.user()?.clinicName || 'GabineteFlow'"
-  [date]="ticket.date"
-  [operator]="ticket.operator"
-  [patientName]="ticket.patientName"
-  [serviceName]="ticket.serviceName"
-  [amount]="ticket.amount"
-  [paymentMethod]="ticket.paymentMethod"
-  [notes]="ticket.notes"
-  (closed)="closePaymentTicket()"
-/>
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="busy()"
+        (click)="dismissDiscard()"
+      >
+        Continuar a editar
+      </button>
+      <button
+        gfButton
+        variant="danger"
+        type="button"
+        [disabled]="busy()"
+        (click)="discardAndClose()"
+      >
+        Descartar e fechar
+      </button>
+    </div>
+  </gf-dialog>
+}
+@if (session.can('Finance.Read') && paymentTicket(); as ticket) {
+  <gf-thermal-ticket
+    type="payment"
+    [clinicName]="session.user()?.clinicName || 'GabineteFlow'"
+    [date]="ticket.date"
+    [operator]="ticket.operator"
+    [patientName]="ticket.patientName"
+    [serviceName]="ticket.serviceName"
+    [amount]="ticket.amount"
+    [paymentMethod]="ticket.paymentMethod"
+    [notes]="ticket.notes"
+    (closed)="closePaymentTicket()"
+  />
 }

@@ -137,7 +137,11 @@ public sealed partial class ApiArchitectureTests
                 )
         )
         {
-            if (composition.Contains(Path.GetRelativePath(api, path)))
+            var relative = Path.GetRelativePath(api, path).Replace('\\', '/');
+            if (
+                composition.Contains(relative)
+                || relative.StartsWith("DependencyInjection/", StringComparison.Ordinal)
+            )
                 continue;
             var code = File.ReadAllText(path);
             foreach (
@@ -240,6 +244,7 @@ public sealed partial class ApiArchitectureTests
 
         // API composition root and host code must not resolve IClinicRepository or fat IClinicApplicationService.
         var apiDir = Path.Combine(root, "backend", "src", "Hosts", "GabineteFlow.Api");
+        const string applicationServices = "DependencyInjection/DependencyInjection.ApplicationServices.cs";
         var apiClinicAppUsers = new List<string>();
         var apiClinicAppImplUsers = new List<string>();
         foreach (
@@ -255,15 +260,15 @@ public sealed partial class ApiArchitectureTests
             var relative = Path.GetRelativePath(apiDir, path).Replace('\\', '/');
             Assert.DoesNotContain("IClinicRepository", code, StringComparison.Ordinal);
             Assert.DoesNotMatch(ClinicApplicationServiceLocator(), code);
-            if (relative != "DependencyInjection.cs")
+            if (relative != applicationServices)
                 Assert.DoesNotMatch(ClinicApplicationLocator(), code);
             if (code.Contains("IClinicApplicationService", StringComparison.Ordinal))
                 apiClinicAppUsers.Add(relative);
             if (code.Contains("ClinicApplication", StringComparison.Ordinal))
                 apiClinicAppImplUsers.Add(relative);
         }
-        Assert.Equal(["DependencyInjection.cs"], apiClinicAppUsers.Order(StringComparer.Ordinal));
-        Assert.Equal(["DependencyInjection.cs"], apiClinicAppImplUsers.Order(StringComparer.Ordinal));
+        Assert.Equal([applicationServices], apiClinicAppUsers.Order(StringComparer.Ordinal));
+        Assert.Equal([applicationServices], apiClinicAppImplUsers.Order(StringComparer.Ordinal));
 
         // ISP & DIP guard: API controllers must depend on segregated interfaces and avoid service locator.
         var controllersDir = Path.Combine(root, "backend", "src", "Hosts", "GabineteFlow.Api", "Controllers");

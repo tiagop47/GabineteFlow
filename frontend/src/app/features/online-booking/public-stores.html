@@ -1,506 +1,549 @@
 ﻿@if (crash.crashed()) {
-<gf-public-state kind="unexpected" (retry)="reloadPage()" />
+  <gf-public-state kind="unexpected" (retry)="reloadPage()" />
 } @else if (failed()) {
-<gf-public-state kind="server-error" (retry)="retry()" />
+  <gf-public-state kind="server-error" (retry)="retry()" />
 } @else {
-<a
-  class="fixed -top-25 left-5 z-100 bg-surface p-2.5 focus:top-2.5 print:hidden!"
-  href="/lojas#main"
-  (click)="focusMain($event, main)"
->
-  Saltar para o conteúdo principal
-</a>
-
-<header class="sticky top-0 z-20 border-b border-line/60 bg-canvas/90 backdrop-blur-md">
-  <div class="mx-auto flex min-h-16 max-w-5xl items-center justify-between gap-4 px-4 py-2 sm:px-6">
-    <div class="flex min-w-0 items-center gap-3">
-      <span
-        class="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-700 text-surface shadow-card"
-        aria-hidden="true"
-      >
-        <gf-icon name="building" />
-      </span>
-      <p class="m-0 truncate text-base font-semibold tracking-tight text-ink">
-        {{ companyName() || 'Estabelecimentos' }}
-      </p>
-    </div>
-
-    <nav class="hidden items-center gap-1 empty:hidden lg:flex" aria-label="Secções da página">
-      @if (!loading() && zones().length > 1) { @for (section of sections(); track section.id) {
-      <a
-        class="inline-flex min-h-11 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-        routerLink="/lojas"
-        [fragment]="section.id"
-        queryParamsHandling="preserve"
-        (click)="scrollToSection($event, section.id)"
-        >{{ section.label }}</a
-      >
-      } }
-    </nav>
-
-    @if (!loading() && canBook()) {
-    <div class="flex shrink-0 items-center gap-2">
-      @if (directBookingSlug(); as slug) {
-      <a
-        gfButton
-        variant="primary"
-        class="min-h-11 rounded-full! px-5 text-sm whitespace-nowrap"
-        [routerLink]="['/marcar', slug]"
-        >Marcar</a
-      >
-      } @else {
-      <a
-        gfButton
-        variant="primary"
-        class="min-h-11 rounded-full! px-5 text-sm whitespace-nowrap"
-        routerLink="/lojas"
-        fragment="contactos"
-        queryParamsHandling="preserve"
-        (click)="scrollToSection($event, 'contactos')"
-        >Marcar</a
-      >
-      }
-    </div>
-    }
-  </div>
-</header>
-
-<main
-  #main
-  id="main"
-  tabindex="-1"
-  class="mx-auto flex w-full max-w-5xl flex-1 scroll-mt-24 flex-col gap-12 px-4 py-8 sm:px-6 md:gap-16 md:py-12"
->
-  @if (loading()) {
-  <p class="sr-only" role="status">A carregar estabelecimentos.</p>
-  <div class="flex flex-col gap-10" aria-hidden="true">
-    <section class="grid items-center gap-8 lg:grid-cols-12">
-      <div class="flex flex-col gap-4 lg:col-span-7">
-        <gf-skeleton width="quarter" />
-        <gf-skeleton width="three-quarters" />
-        <gf-skeleton width="half" />
-      </div>
-      <div class="lg:col-span-5">
-        <gf-skeleton shape="block" width="full" />
-      </div>
-    </section>
-    <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-      @for (card of [1, 2, 3]; track card) {
-      <section
-        class="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-6 shadow-card"
-      >
-        <gf-skeleton shape="block" width="full" />
-        <gf-skeleton width="half" />
-      </section>
-      }
-    </div>
-  </div>
-  } @else if (!zones().length) {
-  <section class="rounded-2xl border border-line bg-surface p-6 shadow-card sm:p-10">
-    <gf-empty-state
-      title="Sem estabelecimentos disponíveis"
-      description="De momento não há páginas publicadas. Tente novamente mais tarde."
-    />
-  </section>
-  } @else {
-  <!-- Editorial Hero -->
-  <section
-    class="grid items-center gap-8"
-    [class.lg:grid-cols-12]="!!heroCover()"
-    [class.lg:gap-12]="!!heroCover()"
+  <a
+    class="fixed -top-25 left-5 z-100 bg-surface p-2.5 focus:top-2.5 print:hidden!"
+    href="/lojas#main"
+    (click)="focusMain($event, main)"
   >
-    <div class="flex flex-col items-start gap-4" [class.lg:col-span-7]="!!heroCover()">
-      <span
-        class="inline-flex max-w-full items-center gap-2 rounded-full bg-brand-50 px-3.5 py-1.5 text-xs font-semibold text-brand-800"
-      >
-        <gf-icon name="mapPin" class="shrink-0" />
-        @if (selectedZonePage(); as selected) {
-        <span class="min-w-0 wrap-anywhere">{{ selected.clinicName }}</span>
-        } @else {
-        <span>{{ zones().length }} espaços disponíveis</span>
-        }
-      </span>
+    Saltar para o conteúdo principal
+  </a>
 
-      <h1 class="m-0 text-public-display font-semibold tracking-tight wrap-anywhere text-ink">
-        {{ companyName() }}
-      </h1>
-
-      <p class="m-0 max-w-2xl text-base leading-relaxed text-muted">{{ heroSubtitle() }}</p>
-
-      <div class="mt-1 flex flex-wrap items-center gap-3">
-        @if (canBook()) { @if (directBookingSlug(); as slug) {
-        <a
-          gfButton
-          variant="primary"
-          class="min-h-11 rounded-full! px-6"
-          [routerLink]="['/marcar', slug]"
-        >
-          Marcar agora
-        </a>
-        } @else {
-        <a
-          gfButton
-          variant="primary"
-          class="min-h-11 rounded-full! px-6"
-          routerLink="/lojas"
-          fragment="contactos"
-          queryParamsHandling="preserve"
-          (click)="scrollToSection($event, 'contactos')"
-        >
-          Escolher espaço para marcar
-        </a>
-        } } @if (services().length) {
-        <a
-          gfButton
-          variant="secondary"
-          class="min-h-11 rounded-full! px-5"
-          routerLink="/lojas"
-          fragment="servicos"
-          queryParamsHandling="preserve"
-          (click)="scrollToSection($event, 'servicos')"
-        >
-          Ver serviços
-        </a>
-        }
-      </div>
-    </div>
-
-    @if (heroCover(); as cover) {
+  <header class="sticky top-0 z-20 border-b border-line/60 bg-canvas/90 backdrop-blur-md">
     <div
-      class="aspect-video w-full overflow-hidden rounded-2xl border border-line/60 bg-subtle shadow-card lg:col-span-5"
+      class="mx-auto flex min-h-16 max-w-5xl items-center justify-between gap-4 px-4 py-2 sm:px-6"
     >
-      <img
-        [src]="cover.url"
-        alt=""
-        width="1200"
-        height="675"
-        loading="eager"
-        decoding="async"
-        referrerpolicy="no-referrer"
-        (error)="markCoverFailed(cover.slug)"
-        class="block size-full object-cover"
-      />
-    </div>
-    }
-  </section>
-
-  <!-- Google-style Zone filter bar -->
-  <section
-    aria-label="Filtro de zonas"
-    class="flex flex-col gap-3 rounded-2xl border border-line/70 bg-surface p-4 shadow-card sm:flex-row sm:items-center sm:justify-between sm:px-5"
-  >
-    <div class="flex items-center gap-2 text-sm font-semibold text-ink">
-      <gf-icon name="mapPin" class="shrink-0 text-brand-700" />
-      <span>Zona</span>
-    </div>
-    <div
-      role="group"
-      aria-label="Filtrar por zona"
-      class="flex min-w-0 flex-1 flex-wrap gap-2 sm:justify-end"
-    >
-      <button
-        gfButton
-        [variant]="selectedZone() === null ? 'primary' : 'secondary'"
-        class="min-h-11 max-w-full min-w-0 rounded-full! px-4 text-center wrap-anywhere whitespace-normal"
-        [attr.aria-pressed]="selectedZone() === null"
-        (click)="selectZone(null)"
-      >
-        Todas as zonas
-      </button>
-      @for (zone of zones(); track zone.slug) {
-      <button
-        gfButton
-        [variant]="selectedZone() === zone.slug ? 'primary' : 'secondary'"
-        class="min-h-11 max-w-full min-w-0 rounded-full! px-4 text-center wrap-anywhere whitespace-normal"
-        [attr.aria-pressed]="selectedZone() === zone.slug"
-        (click)="selectZone(zone.slug)"
-      >
-        {{ zone.clinicName }}
-      </button>
-      }
-    </div>
-  </section>
-
-  @if (services().length) {
-  <section
-    id="servicos"
-    tabindex="-1"
-    aria-labelledby="services-heading"
-    class="flex scroll-mt-24 flex-col gap-6 outline-none"
-  >
-    <div class="flex flex-col gap-1.5">
-      <h2
-        id="services-heading"
-        class="m-0 text-public-headline font-semibold tracking-tight text-ink"
-      >
-        Serviços
-      </h2>
-      <p class="m-0 text-sm text-muted">Pedido sujeito a confirmação.</p>
-    </div>
-    <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-      @for (entry of services(); track entry.zone.slug + entry.item.id) {
-      <article
-        class="motion-safe:duration-panel flex min-w-0 flex-col gap-3 rounded-2xl border border-line bg-surface p-5 shadow-card hover:border-brand-200 hover:shadow-card-hover motion-safe:transition motion-safe:ease-motion sm:p-6"
-      >
-        @if (!selectedZone() || entry.item.category) {
-        <div class="flex flex-wrap items-center gap-2">
-          @if (!selectedZone()) {
-          <gf-badge class="max-w-full [&>span]:min-w-0 [&>span]:wrap-anywhere"
-            >{{ entry.zone.clinicName }}</gf-badge
-          >
-          } @if (entry.item.category) {
-          <span class="text-xs font-medium text-muted">{{ entry.item.category }}</span>
-          }
-        </div>
-        }
-        <h3 class="m-0 text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-ink">
-          {{ entry.item.name }}
-        </h3>
-        @if (entry.item.description) {
-        <p class="m-0 text-sm leading-relaxed whitespace-pre-line text-muted">
-          {{ entry.item.description }}
+      <div class="flex min-w-0 items-center gap-3">
+        <span
+          class="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-700 text-surface shadow-card"
+          aria-hidden="true"
+        >
+          <gf-icon name="building" />
+        </span>
+        <p class="m-0 truncate text-base font-semibold tracking-tight text-ink">
+          {{ companyName() || 'Estabelecimentos' }}
         </p>
-        }
-        <div class="mt-auto flex items-center justify-between gap-3 border-t border-line/60 pt-4">
-          <div class="flex items-baseline gap-2.5 text-sm">
-            <span class="text-muted tabular-nums">{{ entry.item.durationMinutes }} min</span>
-            @if (entry.item.price !== null && entry.item.price !== undefined) {
-            <span class="font-semibold text-ink tabular-nums"
-              >{{ formatPrice(entry.item.price) }}</span
+      </div>
+
+      <nav class="hidden items-center gap-1 empty:hidden lg:flex" aria-label="Secções da página">
+        @if (!loading() && zones().length > 1) {
+          @for (section of sections(); track section.id) {
+            <a
+              class="inline-flex min-h-11 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+              routerLink="/lojas"
+              [fragment]="section.id"
+              queryParamsHandling="preserve"
+              (click)="scrollToSection($event, section.id)"
+              >{{ section.label }}</a
             >
-            }
-          </div>
-          @if (entry.zone.bookingAvailable) {
-          <a
-            gfButton
-            variant="primary"
-            class="min-h-11 rounded-full! px-4"
-            [routerLink]="['/marcar', entry.zone.slug]"
-            [queryParams]="{ servico: entry.item.id }"
-          >
-            Marcar<span class="sr-only">: {{ entry.item.name }}, {{ entry.zone.clinicName }}</span>
-          </a>
+          }
+        }
+      </nav>
+
+      @if (!loading() && canBook()) {
+        <div class="flex shrink-0 items-center gap-2">
+          @if (directBookingSlug(); as slug) {
+            <a
+              gfButton
+              variant="primary"
+              class="min-h-11 rounded-full! px-5 text-sm whitespace-nowrap"
+              [routerLink]="['/marcar', slug]"
+              >Marcar</a
+            >
+          } @else {
+            <a
+              gfButton
+              variant="primary"
+              class="min-h-11 rounded-full! px-5 text-sm whitespace-nowrap"
+              routerLink="/lojas"
+              fragment="contactos"
+              queryParamsHandling="preserve"
+              (click)="scrollToSection($event, 'contactos')"
+              >Marcar</a
+            >
           }
         </div>
-      </article>
       }
     </div>
-  </section>
-  } @if (equipment().length) {
-  <section
-    id="equipamentos"
+  </header>
+
+  <main
+    #main
+    id="main"
     tabindex="-1"
-    aria-labelledby="equipment-heading"
-    class="flex scroll-mt-24 flex-col gap-6 outline-none"
+    class="mx-auto flex w-full max-w-5xl flex-1 scroll-mt-24 flex-col gap-12 px-4 py-8 sm:px-6 md:gap-16 md:py-12"
   >
-    <h2
-      id="equipment-heading"
-      class="m-0 text-public-headline font-semibold tracking-tight text-ink"
-    >
-      Equipamentos
-    </h2>
-    <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-      @for (entry of equipment(); track entry.zone.slug + entry.item.id; let index = $index) {
-      <div class="flex min-w-0 flex-col gap-2">
-        @if (!selectedZone()) {
-        <div class="flex items-center">
-          <gf-badge class="max-w-full [&>span]:min-w-0 [&>span]:wrap-anywhere"
-            >{{ entry.zone.clinicName }}</gf-badge
-          >
+    @if (loading()) {
+      <p class="sr-only" role="status">A carregar estabelecimentos.</p>
+      <div class="flex flex-col gap-10" aria-hidden="true">
+        <section class="grid items-center gap-8 lg:grid-cols-12">
+          <div class="flex flex-col gap-4 lg:col-span-7">
+            <gf-skeleton width="quarter" />
+            <gf-skeleton width="three-quarters" />
+            <gf-skeleton width="half" />
+          </div>
+          <div class="lg:col-span-5">
+            <gf-skeleton shape="block" width="full" />
+          </div>
+        </section>
+        <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          @for (card of [1, 2, 3]; track card) {
+            <section
+              class="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-6 shadow-card"
+            >
+              <gf-skeleton shape="block" width="full" />
+              <gf-skeleton width="half" />
+            </section>
+          }
         </div>
-        }
-        <gf-public-equipment-card
-          [equipment]="entry.item"
-          [slug]="entry.zone.slug"
-          [timeZone]="entry.zone.timeZone"
-          [bookingAvailable]="entry.zone.bookingAvailable"
-          [services]="equipmentServices(entry.zone, entry.item.id)"
-          [servicesHidden]="!entry.zone.services.length && entry.zone.bookingAvailable"
-          [phone]="entry.zone.contacts?.phone ?? null"
-          [toneIndex]="index"
+      </div>
+    } @else if (!zones().length) {
+      <section class="rounded-2xl border border-line bg-surface p-6 shadow-card sm:p-10">
+        <gf-empty-state
+          title="Sem estabelecimentos disponíveis"
+          description="De momento não há páginas publicadas. Tente novamente mais tarde."
         />
-      </div>
-      }
-    </div>
-  </section>
-  } @if (team().length) {
-  <section
-    id="equipa"
-    tabindex="-1"
-    aria-labelledby="team-heading"
-    class="flex scroll-mt-24 flex-col gap-6 outline-none"
-  >
-    <h2 id="team-heading" class="m-0 text-public-headline font-semibold tracking-tight text-ink">
-      Equipa
-    </h2>
-    <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-      @for (entry of team(); track entry.zone.slug + entry.item.id) {
-      <article
-        class="motion-safe:duration-panel flex min-w-0 flex-col items-start gap-3 rounded-2xl border border-line bg-surface p-5 shadow-card hover:border-brand-200 hover:shadow-card-hover motion-safe:transition motion-safe:ease-motion sm:p-6"
+      </section>
+    } @else {
+      <!-- Editorial Hero -->
+      <section
+        class="grid items-center gap-8"
+        [class.lg:grid-cols-12]="!!heroCover()"
+        [class.lg:gap-12]="!!heroCover()"
       >
-        <div class="flex w-full items-center gap-3.5">
-          <gf-public-avatar [name]="entry.item.name" [imageUrl]="entry.item.imageUrl" />
-          <div class="flex min-w-0 flex-1 flex-col items-start gap-1">
-            <h3
-              class="m-0 text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-ink"
-            >
-              {{ entry.item.name }}
-            </h3>
-            @if (!selectedZone()) {
-            <gf-badge class="max-w-full [&>span]:min-w-0 [&>span]:wrap-anywhere"
-              >{{ entry.zone.clinicName }}</gf-badge
-            >
+        <div class="flex flex-col items-start gap-4" [class.lg:col-span-7]="!!heroCover()">
+          <span
+            class="inline-flex max-w-full items-center gap-2 rounded-full bg-brand-50 px-3.5 py-1.5 text-xs font-semibold text-brand-800"
+          >
+            <gf-icon name="mapPin" class="shrink-0" />
+            @if (selectedZonePage(); as selected) {
+              <span class="min-w-0 wrap-anywhere">{{ selected.clinicName }}</span>
+            } @else {
+              <span>{{ zones().length }} espaços disponíveis</span>
+            }
+          </span>
+
+          <h1 class="m-0 text-public-display font-semibold tracking-tight wrap-anywhere text-ink">
+            {{ companyName() }}
+          </h1>
+
+          <p class="m-0 max-w-2xl text-base leading-relaxed text-muted">{{ heroSubtitle() }}</p>
+
+          <div class="mt-1 flex flex-wrap items-center gap-3">
+            @if (canBook()) {
+              @if (directBookingSlug(); as slug) {
+                <a
+                  gfButton
+                  variant="primary"
+                  class="min-h-11 rounded-full! px-6"
+                  [routerLink]="['/marcar', slug]"
+                >
+                  Marcar agora
+                </a>
+              } @else {
+                <a
+                  gfButton
+                  variant="primary"
+                  class="min-h-11 rounded-full! px-6"
+                  routerLink="/lojas"
+                  fragment="contactos"
+                  queryParamsHandling="preserve"
+                  (click)="scrollToSection($event, 'contactos')"
+                >
+                  Escolher espaço para marcar
+                </a>
+              }
+            }
+            @if (services().length) {
+              <a
+                gfButton
+                variant="secondary"
+                class="min-h-11 rounded-full! px-5"
+                routerLink="/lojas"
+                fragment="servicos"
+                queryParamsHandling="preserve"
+                (click)="scrollToSection($event, 'servicos')"
+              >
+                Ver serviços
+              </a>
             }
           </div>
         </div>
-        @if (entry.zone.bookingAvailable) {
-        <a
-          gfButton
-          variant="secondary"
-          class="mt-auto min-h-11 rounded-full! px-4"
-          [routerLink]="['/marcar', entry.zone.slug]"
-          [queryParams]="{ profissional: entry.item.id }"
-        >
-          Marcar<span class="sr-only">: {{ entry.item.name }}, {{ entry.zone.clinicName }}</span>
-        </a>
+
+        @if (heroCover(); as cover) {
+          <div
+            class="aspect-video w-full overflow-hidden rounded-2xl border border-line/60 bg-subtle shadow-card lg:col-span-5"
+          >
+            <img
+              [src]="cover.url"
+              alt=""
+              width="1200"
+              height="675"
+              loading="eager"
+              decoding="async"
+              referrerpolicy="no-referrer"
+              (error)="markCoverFailed(cover.slug)"
+              class="block size-full object-cover"
+            />
+          </div>
         }
-      </article>
-      }
-    </div>
-  </section>
-  } @if (news().length) {
-  <section
-    id="novidades"
-    tabindex="-1"
-    aria-labelledby="news-heading"
-    class="flex scroll-mt-24 flex-col gap-6 outline-none"
-  >
-    <h2 id="news-heading" class="m-0 text-public-headline font-semibold tracking-tight text-ink">
-      Novidades
-    </h2>
-    <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-      @for (entry of news(); track entry.zone.slug + entry.item.id) {
-      <article
-        class="motion-safe:duration-panel flex min-w-0 flex-col items-start gap-3 rounded-2xl border border-line bg-surface p-5 shadow-card hover:border-brand-200 hover:shadow-card-hover motion-safe:transition motion-safe:ease-motion sm:p-6"
-      >
-        <div class="flex flex-wrap items-center gap-2">
-          @if (!selectedZone()) {
-          <gf-badge class="max-w-full [&>span]:min-w-0 [&>span]:wrap-anywhere"
-            >{{ entry.zone.clinicName }}</gf-badge
-          >
-          }
-          <time class="text-xs font-medium text-muted" [attr.datetime]="entry.item.publishedAt">
-            {{ formatNewsDate(entry.item.publishedAt, entry.zone.timeZone) }}
-          </time>
-        </div>
-        <h3 class="m-0 text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-ink">
-          {{ entry.item.title }}
-        </h3>
-        <p class="m-0 text-sm leading-relaxed whitespace-pre-line text-muted">
-          {{ entry.item.body }}
-        </p>
-      </article>
-      }
-    </div>
-  </section>
-  }
+      </section>
 
-  <section
-    id="contactos"
-    tabindex="-1"
-    aria-labelledby="contacts-heading"
-    class="flex scroll-mt-24 flex-col gap-6 outline-none"
-  >
-    <h2
-      id="contacts-heading"
-      class="m-0 text-public-headline font-semibold tracking-tight text-ink"
-    >
-      Localizações e contactos
-    </h2>
-    <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-      @for (zone of activeZones(); track zone.slug) {
-      <article
-        class="motion-safe:duration-panel flex min-w-0 flex-col gap-3 rounded-2xl border border-line bg-surface p-5 shadow-card hover:border-brand-200 hover:shadow-card-hover motion-safe:transition motion-safe:ease-motion sm:p-6"
+      <!-- Google-style Zone filter bar -->
+      <section
+        aria-label="Filtro de zonas"
+        class="flex flex-col gap-3 rounded-2xl border border-line/70 bg-surface p-4 shadow-card sm:flex-row sm:items-center sm:justify-between sm:px-5"
       >
-        <h3 class="m-0 text-xl leading-snug font-semibold tracking-tight wrap-anywhere text-ink">
-          {{ zone.clinicName }}
-        </h3>
-        @if (zone.contacts; as contacts) { @if (addressOf(contacts); as address) {
-        <p class="m-0 flex items-start gap-2 text-sm leading-relaxed text-muted">
-          <gf-icon name="mapPin" class="mt-0.5 shrink-0 text-brand-700" />
-          <span class="wrap-anywhere">{{ address }}</span>
-        </p>
-        } @if (contacts.phone; as phone) { @if (telHref(phone); as tel) {
-        <a
-          class="inline-flex min-h-11 items-center gap-2 self-start text-sm font-medium text-brand-700 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-          [href]="tel"
-        >
-          <gf-icon name="phone" class="shrink-0" />
-          <span class="wrap-anywhere tabular-nums">{{ phone }}</span>
-        </a>
-        } @else {
-        <p class="m-0 flex items-center gap-2 text-sm text-muted">
-          <gf-icon name="phone" class="shrink-0 text-brand-700" />
-          <span class="wrap-anywhere">{{ phone }}</span>
-        </p>
-        } } @if (contacts.email; as email) { @if (mailtoHref(email); as mailHref) {
-        <a
-          class="inline-flex min-h-11 items-center gap-2 self-start text-sm font-medium wrap-anywhere text-brand-700 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-          [href]="mailHref"
-        >
-          <gf-icon name="mail" class="shrink-0" />
-          <span>{{ email }}</span>
-        </a>
-        } @else {
-        <p class="m-0 flex items-center gap-2 text-sm text-muted">
-          <gf-icon name="mail" class="shrink-0 text-brand-700" />
-          <span class="wrap-anywhere">{{ email }}</span>
-        </p>
-        } } @if (contacts.openingHours) {
-        <p class="m-0 text-sm leading-relaxed whitespace-pre-line text-muted">
-          {{ contacts.openingHours }}
-        </p>
-        } }
-        <div class="mt-auto flex flex-wrap items-center gap-2.5 border-t border-line/60 pt-4">
-          @if (zone.bookingAvailable) {
-          <a
-            gfButton
-            variant="primary"
-            class="min-h-11 rounded-full! px-5"
-            [routerLink]="['/marcar', zone.slug]"
-          >
-            Marcar<span class="sr-only">: {{ zone.clinicName }}</span>
-          </a>
-          }
-          <a
-            gfButton
-            variant="secondary"
-            class="min-h-11 rounded-full! px-5"
-            [routerLink]="['/g', zone.slug]"
-          >
-            Ver página<span class="sr-only">: {{ zone.clinicName }}</span>
-          </a>
+        <div class="flex items-center gap-2 text-sm font-semibold text-ink">
+          <gf-icon name="mapPin" class="shrink-0 text-brand-700" />
+          <span>Zona</span>
         </div>
-      </article>
-      }
-    </div>
-  </section>
-  }
-</main>
+        <div
+          role="group"
+          aria-label="Filtrar por zona"
+          class="flex min-w-0 flex-1 flex-wrap gap-2 sm:justify-end"
+        >
+          <button
+            gfButton
+            [variant]="selectedZone() === null ? 'primary' : 'secondary'"
+            class="min-h-11 max-w-full min-w-0 rounded-full! px-4 text-center wrap-anywhere whitespace-normal"
+            [attr.aria-pressed]="selectedZone() === null"
+            (click)="selectZone(null)"
+          >
+            Todas as zonas
+          </button>
+          @for (zone of zones(); track zone.slug) {
+            <button
+              gfButton
+              [variant]="selectedZone() === zone.slug ? 'primary' : 'secondary'"
+              class="min-h-11 max-w-full min-w-0 rounded-full! px-4 text-center wrap-anywhere whitespace-normal"
+              [attr.aria-pressed]="selectedZone() === zone.slug"
+              (click)="selectZone(zone.slug)"
+            >
+              {{ zone.clinicName }}
+            </button>
+          }
+        </div>
+      </section>
 
-<footer class="mt-auto border-t border-line/70">
-  <div
-    class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-6 sm:px-6"
-  >
-    @if (companyName()) {
-    <span class="text-sm text-muted">{{ companyName() }}</span>
+      @if (services().length) {
+        <section
+          id="servicos"
+          tabindex="-1"
+          aria-labelledby="services-heading"
+          class="flex scroll-mt-24 flex-col gap-6 outline-none"
+        >
+          <div class="flex flex-col gap-1.5">
+            <h2
+              id="services-heading"
+              class="m-0 text-public-headline font-semibold tracking-tight text-ink"
+            >
+              Serviços
+            </h2>
+            <p class="m-0 text-sm text-muted">Pedido sujeito a confirmação.</p>
+          </div>
+          <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            @for (entry of services(); track entry.zone.slug + entry.item.id) {
+              <article
+                class="motion-safe:duration-panel flex min-w-0 flex-col gap-3 rounded-2xl border border-line bg-surface p-5 shadow-card hover:border-brand-200 hover:shadow-card-hover motion-safe:transition motion-safe:ease-motion sm:p-6"
+              >
+                @if (!selectedZone() || entry.item.category) {
+                  <div class="flex flex-wrap items-center gap-2">
+                    @if (!selectedZone()) {
+                      <gf-badge class="max-w-full [&>span]:min-w-0 [&>span]:wrap-anywhere">{{
+                        entry.zone.clinicName
+                      }}</gf-badge>
+                    }
+                    @if (entry.item.category) {
+                      <span class="text-xs font-medium text-muted">{{ entry.item.category }}</span>
+                    }
+                  </div>
+                }
+                <h3
+                  class="m-0 text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-ink"
+                >
+                  {{ entry.item.name }}
+                </h3>
+                @if (entry.item.description) {
+                  <p class="m-0 text-sm leading-relaxed whitespace-pre-line text-muted">
+                    {{ entry.item.description }}
+                  </p>
+                }
+                <div
+                  class="mt-auto flex items-center justify-between gap-3 border-t border-line/60 pt-4"
+                >
+                  <div class="flex items-baseline gap-2.5 text-sm">
+                    <span class="text-muted tabular-nums"
+                      >{{ entry.item.durationMinutes }} min</span
+                    >
+                    @if (entry.item.price !== null && entry.item.price !== undefined) {
+                      <span class="font-semibold text-ink tabular-nums">{{
+                        formatPrice(entry.item.price)
+                      }}</span>
+                    }
+                  </div>
+                  @if (entry.zone.bookingAvailable) {
+                    <a
+                      gfButton
+                      variant="primary"
+                      class="min-h-11 rounded-full! px-4"
+                      [routerLink]="['/marcar', entry.zone.slug]"
+                      [queryParams]="{ servico: entry.item.id }"
+                    >
+                      Marcar<span class="sr-only"
+                        >: {{ entry.item.name }}, {{ entry.zone.clinicName }}</span
+                      >
+                    </a>
+                  }
+                </div>
+              </article>
+            }
+          </div>
+        </section>
+      }
+      @if (equipment().length) {
+        <section
+          id="equipamentos"
+          tabindex="-1"
+          aria-labelledby="equipment-heading"
+          class="flex scroll-mt-24 flex-col gap-6 outline-none"
+        >
+          <h2
+            id="equipment-heading"
+            class="m-0 text-public-headline font-semibold tracking-tight text-ink"
+          >
+            Equipamentos
+          </h2>
+          <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            @for (entry of equipment(); track entry.zone.slug + entry.item.id; let index = $index) {
+              <div class="flex min-w-0 flex-col gap-2">
+                @if (!selectedZone()) {
+                  <div class="flex items-center">
+                    <gf-badge class="max-w-full [&>span]:min-w-0 [&>span]:wrap-anywhere">{{
+                      entry.zone.clinicName
+                    }}</gf-badge>
+                  </div>
+                }
+                <gf-public-equipment-card
+                  [equipment]="entry.item"
+                  [slug]="entry.zone.slug"
+                  [timeZone]="entry.zone.timeZone"
+                  [bookingAvailable]="entry.zone.bookingAvailable"
+                  [services]="equipmentServices(entry.zone, entry.item.id)"
+                  [servicesHidden]="!entry.zone.services.length && entry.zone.bookingAvailable"
+                  [phone]="entry.zone.contacts?.phone ?? null"
+                  [toneIndex]="index"
+                />
+              </div>
+            }
+          </div>
+        </section>
+      }
+      @if (team().length) {
+        <section
+          id="equipa"
+          tabindex="-1"
+          aria-labelledby="team-heading"
+          class="flex scroll-mt-24 flex-col gap-6 outline-none"
+        >
+          <h2
+            id="team-heading"
+            class="m-0 text-public-headline font-semibold tracking-tight text-ink"
+          >
+            Equipa
+          </h2>
+          <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            @for (entry of team(); track entry.zone.slug + entry.item.id) {
+              <article
+                class="motion-safe:duration-panel flex min-w-0 flex-col items-start gap-3 rounded-2xl border border-line bg-surface p-5 shadow-card hover:border-brand-200 hover:shadow-card-hover motion-safe:transition motion-safe:ease-motion sm:p-6"
+              >
+                <div class="flex w-full items-center gap-3.5">
+                  <gf-public-avatar [name]="entry.item.name" [imageUrl]="entry.item.imageUrl" />
+                  <div class="flex min-w-0 flex-1 flex-col items-start gap-1">
+                    <h3
+                      class="m-0 text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-ink"
+                    >
+                      {{ entry.item.name }}
+                    </h3>
+                    @if (!selectedZone()) {
+                      <gf-badge class="max-w-full [&>span]:min-w-0 [&>span]:wrap-anywhere">{{
+                        entry.zone.clinicName
+                      }}</gf-badge>
+                    }
+                  </div>
+                </div>
+                @if (entry.zone.bookingAvailable) {
+                  <a
+                    gfButton
+                    variant="secondary"
+                    class="mt-auto min-h-11 rounded-full! px-4"
+                    [routerLink]="['/marcar', entry.zone.slug]"
+                    [queryParams]="{ profissional: entry.item.id }"
+                  >
+                    Marcar<span class="sr-only"
+                      >: {{ entry.item.name }}, {{ entry.zone.clinicName }}</span
+                    >
+                  </a>
+                }
+              </article>
+            }
+          </div>
+        </section>
+      }
+      @if (news().length) {
+        <section
+          id="novidades"
+          tabindex="-1"
+          aria-labelledby="news-heading"
+          class="flex scroll-mt-24 flex-col gap-6 outline-none"
+        >
+          <h2
+            id="news-heading"
+            class="m-0 text-public-headline font-semibold tracking-tight text-ink"
+          >
+            Novidades
+          </h2>
+          <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            @for (entry of news(); track entry.zone.slug + entry.item.id) {
+              <article
+                class="motion-safe:duration-panel flex min-w-0 flex-col items-start gap-3 rounded-2xl border border-line bg-surface p-5 shadow-card hover:border-brand-200 hover:shadow-card-hover motion-safe:transition motion-safe:ease-motion sm:p-6"
+              >
+                <div class="flex flex-wrap items-center gap-2">
+                  @if (!selectedZone()) {
+                    <gf-badge class="max-w-full [&>span]:min-w-0 [&>span]:wrap-anywhere">{{
+                      entry.zone.clinicName
+                    }}</gf-badge>
+                  }
+                  <time
+                    class="text-xs font-medium text-muted"
+                    [attr.datetime]="entry.item.publishedAt"
+                  >
+                    {{ formatNewsDate(entry.item.publishedAt, entry.zone.timeZone) }}
+                  </time>
+                </div>
+                <h3
+                  class="m-0 text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-ink"
+                >
+                  {{ entry.item.title }}
+                </h3>
+                <p class="m-0 text-sm leading-relaxed whitespace-pre-line text-muted">
+                  {{ entry.item.body }}
+                </p>
+              </article>
+            }
+          </div>
+        </section>
+      }
+
+      <section
+        id="contactos"
+        tabindex="-1"
+        aria-labelledby="contacts-heading"
+        class="flex scroll-mt-24 flex-col gap-6 outline-none"
+      >
+        <h2
+          id="contacts-heading"
+          class="m-0 text-public-headline font-semibold tracking-tight text-ink"
+        >
+          Localizações e contactos
+        </h2>
+        <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          @for (zone of activeZones(); track zone.slug) {
+            <article
+              class="motion-safe:duration-panel flex min-w-0 flex-col gap-3 rounded-2xl border border-line bg-surface p-5 shadow-card hover:border-brand-200 hover:shadow-card-hover motion-safe:transition motion-safe:ease-motion sm:p-6"
+            >
+              <h3
+                class="m-0 text-xl leading-snug font-semibold tracking-tight wrap-anywhere text-ink"
+              >
+                {{ zone.clinicName }}
+              </h3>
+              @if (zone.contacts; as contacts) {
+                @if (addressOf(contacts); as address) {
+                  <p class="m-0 flex items-start gap-2 text-sm leading-relaxed text-muted">
+                    <gf-icon name="mapPin" class="mt-0.5 shrink-0 text-brand-700" />
+                    <span class="wrap-anywhere">{{ address }}</span>
+                  </p>
+                }
+                @if (contacts.phone; as phone) {
+                  @if (telHref(phone); as tel) {
+                    <a
+                      class="inline-flex min-h-11 items-center gap-2 self-start text-sm font-medium text-brand-700 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+                      [href]="tel"
+                    >
+                      <gf-icon name="phone" class="shrink-0" />
+                      <span class="wrap-anywhere tabular-nums">{{ phone }}</span>
+                    </a>
+                  } @else {
+                    <p class="m-0 flex items-center gap-2 text-sm text-muted">
+                      <gf-icon name="phone" class="shrink-0 text-brand-700" />
+                      <span class="wrap-anywhere">{{ phone }}</span>
+                    </p>
+                  }
+                }
+                @if (contacts.email; as email) {
+                  @if (mailtoHref(email); as mailHref) {
+                    <a
+                      class="inline-flex min-h-11 items-center gap-2 self-start text-sm font-medium wrap-anywhere text-brand-700 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+                      [href]="mailHref"
+                    >
+                      <gf-icon name="mail" class="shrink-0" />
+                      <span>{{ email }}</span>
+                    </a>
+                  } @else {
+                    <p class="m-0 flex items-center gap-2 text-sm text-muted">
+                      <gf-icon name="mail" class="shrink-0 text-brand-700" />
+                      <span class="wrap-anywhere">{{ email }}</span>
+                    </p>
+                  }
+                }
+                @if (contacts.openingHours) {
+                  <p class="m-0 text-sm leading-relaxed whitespace-pre-line text-muted">
+                    {{ contacts.openingHours }}
+                  </p>
+                }
+              }
+              <div class="mt-auto flex flex-wrap items-center gap-2.5 border-t border-line/60 pt-4">
+                @if (zone.bookingAvailable) {
+                  <a
+                    gfButton
+                    variant="primary"
+                    class="min-h-11 rounded-full! px-5"
+                    [routerLink]="['/marcar', zone.slug]"
+                  >
+                    Marcar<span class="sr-only">: {{ zone.clinicName }}</span>
+                  </a>
+                }
+                <a
+                  gfButton
+                  variant="secondary"
+                  class="min-h-11 rounded-full! px-5"
+                  [routerLink]="['/g', zone.slug]"
+                >
+                  Ver página<span class="sr-only">: {{ zone.clinicName }}</span>
+                </a>
+              </div>
+            </article>
+          }
+        </div>
+      </section>
     }
-    <a
-      class="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-muted no-underline hover:bg-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-      routerLink="/entrar"
+  </main>
+
+  <footer class="mt-auto border-t border-line/70">
+    <div
+      class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-6 sm:px-6"
     >
-      Área da equipa
-    </a>
-  </div>
-</footer>
+      @if (companyName()) {
+        <span class="text-sm text-muted">{{ companyName() }}</span>
+      }
+      <a
+        class="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-muted no-underline hover:bg-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+        routerLink="/entrar"
+      >
+        Área da equipa
+      </a>
+    </div>
+  </footer>
 }

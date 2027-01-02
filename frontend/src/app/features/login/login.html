@@ -2,7 +2,11 @@
   <div class="intro">
     <div class="login-brand">
       <span class="brand-mark" aria-hidden="true"><img src="/favicon.svg" alt="" /></span>
-      @if (branding.custom()) { {{ branding.name() }} } @else { <span>gabinete<b>flow</b></span> }
+      @if (branding.custom()) {
+        {{ branding.name() }}
+      } @else {
+        <span>gabinete<b>flow</b></span>
+      }
     </div>
     <div class="intro-message">
       <p class="intro-title">O dia do seu negócio,<br /><em>num só lugar.</em></p>
@@ -17,8 +21,8 @@
     <form [formGroup]="form" (ngSubmit)="submit()">
       <h1 id="login-title">Entrada da equipa</h1>
       <p class="mt-3 mb-8 text-sm/copy text-muted">Aceda ao seu gabinete com a sua conta.</p>
-      @let invalidUser = form.controls.username.touched && form.controls.username.invalid; @let
-      invalidPassword = form.controls.password.touched && form.controls.password.invalid;
+      @let invalidUser = form.controls.username.touched && form.controls.username.invalid;
+      @let invalidPassword = form.controls.password.touched && form.controls.password.invalid;
       <div class="field">
         <label for="login-user" class="text-sm font-medium text-ink">Utilizador</label>
         <input
@@ -36,9 +40,9 @@
           [attr.aria-describedby]="invalidUser ? 'user-error' : null"
         />
         @if (invalidUser) {
-        <p id="user-error" class="field-error text-xs/copy text-danger" role="alert">
-          Indique o seu utilizador.
-        </p>
+          <p id="user-error" class="field-error text-xs/copy text-danger" role="alert">
+            Indique o seu utilizador.
+          </p>
         }
       </div>
       <div class="field">
@@ -58,13 +62,13 @@
           />
         </gf-password-field>
         @if (invalidPassword) {
-        <p id="password-error" class="field-error text-xs/copy text-danger" role="alert">
-          Indique a sua palavra-passe.
-        </p>
+          <p id="password-error" class="field-error text-xs/copy text-danger" role="alert">
+            Indique a sua palavra-passe.
+          </p>
         }
       </div>
       @if (error()) {
-      <gf-alert tone="danger" class="my-4">{{ error() }}</gf-alert>
+        <gf-alert tone="danger" class="my-4">{{ error() }}</gf-alert>
       }
       <button
         gfButton
@@ -74,8 +78,9 @@
         [disabled]="busy()"
         [attr.aria-busy]="busy() ? 'true' : null"
       >
-        {{ busy() ? 'A entrar…' : 'Entrar no gabinete' }} @if (!busy()) {
-        <gf-icon name="arrowRight" />
+        {{ busy() ? 'A entrar…' : 'Entrar no gabinete' }}
+        @if (!busy()) {
+          <gf-icon name="arrowRight" />
         }
       </button>
       <p class="login-help">
