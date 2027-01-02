@@ -1,0 +1,276 @@
+<section gfCard class="flex flex-col gap-5 p-5 md:p-6" aria-labelledby="public-news-title">
+  <div class="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
+    <div>
+      <h2 id="public-news-title" class="m-0 text-lg font-semibold">Novidades</h2>
+      <p class="m-0 mt-1 text-sm text-muted">
+        Publique avisos, horários especiais ou novidades na página pública. Rascunhos e publicações
+        retiradas nunca são visíveis ao público.
+      </p>
+    </div>
+    @if (loaded() && !editorOpen()) {
+      <button gfButton variant="secondary" type="button" (click)="startCreate()">
+        Nova novidade
+      </button>
+    }
+  </div>
+
+  @if (loading()) {
+    <p class="m-0 text-sm text-muted" role="status">A carregar novidades…</p>
+  } @else if (!loaded() && loadError()) {
+    <gf-load-error (retry)="loadNews()">{{ loadError() }}</gf-load-error>
+  } @else {
+    @if (actionError()) {
+      <gf-alert tone="danger">
+        {{ actionError() }}
+        @if (needsReload()) {
+          <button
+            gfButton
+            variant="secondary"
+            type="button"
+            class="mt-2 block"
+            [disabled]="busy()"
+            (click)="loadNews()"
+          >
+            Atualizar novidades
+          </button>
+        }
+      </gf-alert>
+    }
+    @if (notice()) {
+      <gf-alert tone="success">{{ notice() }}</gf-alert>
+    }
+
+    @if (editorOpen()) {
+      <form
+        [formGroup]="form"
+        (ngSubmit)="saveDraft()"
+        class="flex flex-col gap-4 rounded-md border border-line bg-subtle p-4 sm:p-5"
+        aria-labelledby="news-editor-heading"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="news-editor-heading" class="m-0 text-base font-semibold text-ink">
+            {{ editingItem() ? 'Editar rascunho' : 'Novo rascunho de novidade' }}
+          </h3>
+          <button
+            gfButton
+            variant="quiet"
+            type="button"
+            [disabled]="busy()"
+            (click)="toggleEditorPreview()"
+          >
+            {{ editorPreviewOpen() ? 'Ocultar pré-visualização' : 'Pré-visualizar' }}
+          </button>
+        </div>
+
+        <label class="flex flex-col gap-1 text-sm font-medium">
+          Título
+          <input
+            gfField
+            maxlength="120"
+            formControlName="title"
+            aria-describedby="news-title-help"
+            [attr.aria-invalid]="
+              form.controls.title.touched && form.controls.title.invalid ? 'true' : null
+            "
+            placeholder="Ex.: Horário especial de Natal"
+          />
+          <span id="news-title-help" class="text-xs font-normal text-muted">
+            {{ form.controls.title.value.trim().length }} / 120 caracteres.
+          </span>
+          @if (form.controls.title.touched && form.controls.title.invalid) {
+            <span class="text-xs text-danger"> Indique um título com 1 a 120 caracteres. </span>
+          }
+        </label>
+
+        <label class="flex flex-col gap-1 text-sm font-medium">
+          Texto
+          <textarea
+            gfField
+            rows="4"
+            maxlength="2000"
+            formControlName="body"
+            aria-describedby="news-body-help"
+            [attr.aria-invalid]="
+              form.controls.body.touched && form.controls.body.invalid ? 'true' : null
+            "
+            placeholder="Escreva a novidade em texto simples…"
+          ></textarea>
+          <span id="news-body-help" class="text-xs font-normal text-muted">
+            Texto simples com quebras de linha. {{ form.controls.body.value.trim().length }} / 2000
+            caracteres.
+          </span>
+          @if (form.controls.body.touched && form.controls.body.invalid) {
+            <span class="text-xs text-danger"> Indique um texto com 1 a 2000 caracteres. </span>
+          }
+        </label>
+
+        @if (editorPreviewOpen()) {
+          <figure
+            aria-labelledby="news-draft-preview-title"
+            class="m-0 flex flex-col gap-2 rounded-md border border-line bg-surface p-4"
+          >
+            <figcaption id="news-draft-preview-title" class="text-xs font-medium text-muted">
+              Pré-visualização local · Apenas texto simples (não publicado)
+            </figcaption>
+            <p class="m-0 text-base font-semibold wrap-anywhere text-ink">
+              {{ form.controls.title.value.trim() || 'Título da novidade' }}
+            </p>
+            <p
+              class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-muted"
+              [textContent]="form.controls.body.value.trim() || 'O texto da novidade aparece aqui.'"
+            ></p>
+          </figure>
+        }
+
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+          <button
+            gfButton
+            variant="quiet"
+            type="button"
+            [disabled]="busy()"
+            (click)="cancelEditor()"
+          >
+            Cancelar
+          </button>
+          <button gfButton variant="secondary" type="submit" [disabled]="busy()">
+            {{ busy() ? 'A guardar…' : editingItem() ? 'Guardar alterações' : 'Guardar rascunho' }}
+          </button>
+        </div>
+      </form>
+    }
+
+    @if (items().length) {
+      <div class="flex flex-col gap-3">
+        @for (item of items(); track item.id) {
+          <article gfCard class="flex flex-col gap-3 p-4 sm:p-5">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h3 class="m-0 text-base font-semibold wrap-anywhere text-ink">
+                    {{ item.title }}
+                  </h3>
+                  <gf-badge [tone]="statusMeta[item.status].tone">
+                    {{ statusMeta[item.status].label }}
+                  </gf-badge>
+                </div>
+                @if (item.publishedAt; as publishedAt) {
+                  <p class="m-0 mt-1 text-xs text-muted">
+                    Publicada em
+                    <time [attr.datetime]="publishedAt">{{ formatDate(publishedAt) }}</time>
+                  </p>
+                }
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  gfButton
+                  variant="quiet"
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="toggleItemPreview(item.id)"
+                >
+                  {{ previewItemId() === item.id ? 'Ocultar pré-visualização' : 'Pré-visualizar' }}
+                </button>
+                @if (item.status !== 'Published') {
+                  <button
+                    gfButton
+                    variant="secondary"
+                    type="button"
+                    [disabled]="busy()"
+                    (click)="startEdit(item)"
+                  >
+                    Editar
+                  </button>
+                  <button
+                    gfButton
+                    variant="secondary"
+                    type="button"
+                    [disabled]="busy()"
+                    (click)="requestPublish(item)"
+                  >
+                    Publicar
+                  </button>
+                } @else {
+                  <button
+                    gfButton
+                    variant="secondary"
+                    type="button"
+                    [disabled]="busy()"
+                    (click)="requestWithdraw(item)"
+                  >
+                    Retirar
+                  </button>
+                }
+              </div>
+            </div>
+
+            <p
+              class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-muted"
+              [textContent]="item.body"
+            ></p>
+
+            @if (previewItemId() === item.id) {
+              <figure
+                [attr.aria-labelledby]="'news-item-preview-' + item.id"
+                class="m-0 flex flex-col gap-2 rounded-md border border-line bg-subtle p-4"
+              >
+                <figcaption
+                  [id]="'news-item-preview-' + item.id"
+                  class="text-xs font-medium text-muted"
+                >
+                  Pré-visualização local · Página pública ({{ statusMeta[item.status].label }})
+                </figcaption>
+                <p class="m-0 text-base font-semibold wrap-anywhere text-ink">
+                  {{ item.title }}
+                </p>
+                <p
+                  class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-ink"
+                  [textContent]="item.body"
+                ></p>
+              </figure>
+            }
+          </article>
+        }
+      </div>
+    } @else {
+      <gf-empty-state
+        title="Ainda não há novidades"
+        description="Crie um rascunho para publicar avisos ou novidades na página pública."
+      />
+    }
+  }
+</section>
+
+@if (pendingAction(); as pending) {
+  <gf-dialog
+    [title]="pending.action === 'publish' ? 'Publicar novidade' : 'Retirar novidade'"
+    (closed)="pendingAction.set(null)"
+  >
+    <p class="m-0 text-sm text-ink">
+      @if (pending.action === 'publish') {
+        Publicar «{{ pending.item.title }}»? A novidade fica visível na página pública de imediato.
+      } @else {
+        Retirar «{{ pending.item.title }}»? A novidade deixa de estar visível na página pública.
+      }
+    </p>
+    <div class="mt-4 flex flex-wrap justify-end gap-2">
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="busy()"
+        (click)="pendingAction.set(null)"
+      >
+        Cancelar
+      </button>
+      <button
+        gfButton
+        [variant]="pending.action === 'publish' ? 'primary' : 'danger'"
+        type="button"
+        [disabled]="busy()"
+        (click)="confirmPendingAction()"
+      >
+        {{ pending.action === 'publish' ? 'Publicar' : 'Retirar' }}
+      </button>
+    </div>
+  </gf-dialog>
+}

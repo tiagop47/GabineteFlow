@@ -1,364 +1,397 @@
 @if (creatingPatient()) {
-<gf-patient-editor
-  [initialName]="newPatientName()"
-  cancelLabel="Voltar à marcação"
-  contextMessage="Depois de criar o cliente, regressa à marcação com os dados que já preencheu."
-  (closed)="creatingPatient.set(false)"
-  (saved)="patientCreated($event)"
-/>
-} @if (!creatingPatient() || confirmDiscard()) {
-<gf-dialog
-  [title]="confirmDiscard() ? 'Descartar a marcação?' : 'Nova marcação'"
-  [busy]="busy()"
-  [dismissible]="!pendingBooking()"
-  (closed)="confirmDiscard() ? continueEditing() : requestClose()"
->
-  @if (loading()) {
-  <p class="sr-only" role="status">A preparar a marcação.</p>
-  <div aria-hidden="true" data-booking-skeleton>
-    <gf-skeleton width="quarter" />
-    <gf-skeleton class="mt-2" />
-    <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-      @for (field of [1, 2, 3, 4]; track field) {
-      <div><gf-skeleton width="half" /><gf-skeleton class="mt-2" /></div>
-      }
-    </div>
-  </div>
-  } @else if (catalogError()) {
-  <gf-load-error (retry)="retryCatalogs()">
-    <p>Não foi possível carregar os serviços e profissionais.</p>
-    <p>{{ catalogError() }}</p>
-  </gf-load-error>
-  } @else if (services().length === 0 || practitioners().length === 0) {
-  <gf-alert tone="warning">
-    É necessário configurar pelo menos um serviço e um profissional. Peça ao líder da empresa.
-  </gf-alert>
-  @if (session.isAdmin()) {
-  <a gfButton variant="quiet" routerLink="/configuracao" (click)="closed.emit()"
-    >Abrir configuração</a
+  <gf-patient-editor
+    [initialName]="newPatientName()"
+    cancelLabel="Voltar à marcação"
+    contextMessage="Depois de criar o cliente, regressa à marcação com os dados que já preencheu."
+    (closed)="creatingPatient.set(false)"
+    (saved)="patientCreated($event)"
+  />
+}
+@if (!creatingPatient() || confirmDiscard()) {
+  <gf-dialog
+    [title]="confirmDiscard() ? 'Descartar a marcação?' : 'Nova marcação'"
+    [busy]="busy()"
+    [dismissible]="!pendingBooking()"
+    (closed)="confirmDiscard() ? continueEditing() : requestClose()"
   >
-  } } @else {
-  <form #validationForm [hidden]="confirmDiscard()" [formGroup]="form" (ngSubmit)="submit()">
-    @let fields = form.controls; @let serviceInvalid = fields.serviceId.touched &&
-    fields.serviceId.invalid; @let startInvalid = fields.startsAt.touched &&
-    fields.startsAt.invalid; @let practitionerInvalid = fields.practitionerId.touched &&
-    fields.practitionerId.invalid; @let durationInvalid = fields.durationMinutes.touched &&
-    fields.durationMinutes.invalid; @let priceInvalid = fields.expectedPrice.touched &&
-    fields.expectedPrice.invalid; @let notesInvalid = fields.administrativeNotes.touched &&
-    fields.administrativeNotes.invalid; @if (slotSummary(); as summary) {
-    <p
-      class="mb-4 flex items-center gap-2 rounded-md border border-line bg-subtle px-3 py-2 text-sm text-ink"
-    >
-      <gf-icon name="calendar" class="text-muted" /><span class="tabular-nums">{{ summary }}</span>
-    </p>
-    }
-    <fieldset [disabled]="busy() || !!pendingBooking()" class="m-0 min-w-0 border-0 p-0">
-      <div class="mb-4">
-        @if (!selected()) {
-        <label class="flex flex-col gap-1"
-          >Cliente<input
-            gfField
-            #searchField
-            [formControl]="search"
-            [attr.aria-invalid]="patientRequired() ? true : null"
-            [attr.aria-describedby]="patientRequired() ? 'booking-patient-error' : null"
-            type="search"
-            enterkeyhint="search"
-            placeholder="Nome, telemóvel ou NIF"
-            maxlength="100"
-            autocomplete="off"
-            (keydown.enter)="$event.preventDefault()"
-        /></label>
-        @if (patientRequired()) {
-        <p id="booking-patient-error" class="m-0 mt-1 text-xs/copy text-danger">
-          Selecione um cliente nos resultados ou crie uma ficha.
-        </p>
-        } }
-        <div class="patient-create mt-1 mb-2 flex justify-end">
-          <button gfButton variant="quiet" type="button" (click)="creatingPatient.set(true)">
-            <gf-icon name="plus" />Novo cliente
-          </button>
+    @if (loading()) {
+      <p class="sr-only" role="status">A preparar a marcação.</p>
+      <div aria-hidden="true" data-booking-skeleton>
+        <gf-skeleton width="quarter" />
+        <gf-skeleton class="mt-2" />
+        <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+          @for (field of [1, 2, 3, 4]; track field) {
+            <div><gf-skeleton width="half" /><gf-skeleton class="mt-2" /></div>
+          }
         </div>
-        @if (selected(); as patient) {
-        <div
-          class="selected-patient mt-2.5 flex items-center gap-2.5 rounded-lg bg-subtle p-3 [&_button]:ml-auto [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:text-sm"
+      </div>
+    } @else if (catalogError()) {
+      <gf-load-error (retry)="retryCatalogs()">
+        <p>Não foi possível carregar os serviços e profissionais.</p>
+        <p>{{ catalogError() }}</p>
+      </gf-load-error>
+    } @else if (services().length === 0 || practitioners().length === 0) {
+      <gf-alert tone="warning">
+        É necessário configurar pelo menos um serviço e um profissional. Peça ao líder da empresa.
+      </gf-alert>
+      @if (session.isAdmin()) {
+        <a gfButton variant="quiet" routerLink="/configuracao" (click)="closed.emit()"
+          >Abrir configuração</a
         >
-          <span
-            class="grid size-9.5 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700"
-            >{{ patient.name.slice(0, 1) }}</span
-          ><span
-            ><strong>{{ patient.name }}</strong
-            ><small>{{ patient.phone || patient.email || 'Cliente selecionado' }}</small></span
-          ><button gfButton variant="quiet" type="button" (click)="changePatient()">Alterar</button>
-        </div>
-        } @else {
-        <p
-          class="m-0 text-xs/copy font-normal text-muted"
-          role="status"
-          [class.min-h-4]="search.value.trim()"
-        >
-          @if (searching() && search.value.trim()) { A procurar… }
-        </p>
-        @if (searchError()) {
-        <p class="text-xs/copy text-danger" role="alert">{{ searchError() }}</p>
-        <button gfButton type="button" variant="secondary" (click)="retrySearch()">
-          Tentar novamente
-        </button>
-        } @else if (search.value.trim() && (patients().length || !searching())) {
-        <div
-          class="patient-options mt-2.5 mb-4.5 max-h-45 overflow-auto rounded-lg border border-line empty:hidden"
-          role="group"
-          aria-label="Resultados da pesquisa"
-        >
-          @for (patient of patients(); track patient.id) {
-          <button
-            type="button"
-            class="flex min-h-11 w-full justify-between gap-2.5 border-b border-line bg-surface p-3 text-left text-sm text-ink hover:bg-subtle compact:block"
-            (click)="selected.set(patient)"
+      }
+    } @else {
+      <form #validationForm [hidden]="confirmDiscard()" [formGroup]="form" (ngSubmit)="submit()">
+        @let fields = form.controls;
+        @let serviceInvalid = fields.serviceId.touched && fields.serviceId.invalid;
+        @let startInvalid = fields.startsAt.touched && fields.startsAt.invalid;
+        @let practitionerInvalid = fields.practitionerId.touched && fields.practitionerId.invalid;
+        @let durationInvalid = fields.durationMinutes.touched && fields.durationMinutes.invalid;
+        @let priceInvalid = fields.expectedPrice.touched && fields.expectedPrice.invalid;
+        @let notesInvalid =
+          fields.administrativeNotes.touched && fields.administrativeNotes.invalid;
+        @if (slotSummary(); as summary) {
+          <p
+            class="mb-4 flex items-center gap-2 rounded-md border border-line bg-subtle px-3 py-2 text-sm text-ink"
           >
-            <strong>{{ patient.name }}</strong
-            ><span class="text-xs text-muted compact:mt-1.5 compact:block"
-              >{{ patient.taxNumber || patient.phone || 'Sem contacto' }}</span
-            >
-          </button>
-          } @empty {
-          <p class="m-0 p-3 text-xs/copy font-normal text-muted">
-            {{ session.ownAgendaOnly() && (!search.value || search.value.trim().length < 2) ?
-            'Pesquise pelo menos dois caracteres ou use «Novo cliente» para criar a ficha.' :
-            'Nenhum cliente encontrado. Use «Novo cliente» para criar a ficha.' }}
+            <gf-icon name="calendar" class="text-muted" /><span class="tabular-nums">{{
+              summary
+            }}</span>
           </p>
-          }
-        </div>
-        } @else if (!search.value.trim() && session.ownAgendaOnly()) {
-        <p class="text-xs/copy font-normal text-muted">
-          Pesquise pelo menos dois caracteres ou use «Novo cliente» para criar a ficha.
-        </p>
-        } }
-      </div>
-      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div class="min-w-0 md:col-span-2">
-          <label class="flex flex-col gap-1">
-            Serviço
-            <select
-              gfField
-              formControlName="serviceId"
-              required
-              [attr.aria-invalid]="serviceInvalid ? true : null"
-              [attr.aria-describedby]="serviceInvalid ? 'booking-service-error' : null"
-            >
-              <option value="">Escolher serviço</option>
-              @for (service of services(); track service.id) {
-              <option [value]="service.id">{{ service.name }}</option>
+        }
+        <fieldset [disabled]="busy() || !!pendingBooking()" class="m-0 min-w-0 border-0 p-0">
+          <div class="mb-4">
+            @if (!selected()) {
+              <label class="flex flex-col gap-1"
+                >Cliente<input
+                  gfField
+                  #searchField
+                  [formControl]="search"
+                  [attr.aria-invalid]="patientRequired() ? true : null"
+                  [attr.aria-describedby]="patientRequired() ? 'booking-patient-error' : null"
+                  type="search"
+                  enterkeyhint="search"
+                  placeholder="Nome, telemóvel ou NIF"
+                  maxlength="100"
+                  autocomplete="off"
+                  (keydown.enter)="$event.preventDefault()"
+              /></label>
+              @if (patientRequired()) {
+                <p id="booking-patient-error" class="m-0 mt-1 text-xs/copy text-danger">
+                  Selecione um cliente nos resultados ou crie uma ficha.
+                </p>
               }
-            </select>
-          </label>
-          @if (serviceInvalid) {
-          <p id="booking-service-error" class="m-0 mt-1 text-xs/copy text-danger">
-            Selecione um serviço.
-          </p>
-          }
-        </div>
-        <div class="min-w-0">
-          <label class="flex flex-col gap-1">
-            Data e hora
-            <input
-              gfField
-              formControlName="startsAt"
-              type="datetime-local"
-              required
-              min="2000-01-01T00:00"
-              max="2100-12-31T23:59"
-              [attr.aria-invalid]="startInvalid ? true : null"
-              [attr.aria-describedby]="startInvalid ? 'booking-start-error' : null"
-            />
-          </label>
-          @if (startInvalid) {
-          <p id="booking-start-error" class="m-0 mt-1 text-xs/copy text-danger">
-            {{ fields.startsAt.getError('localTime') || 'Indique a data e a hora.' }}
-          </p>
-          }
-        </div>
-        <div class="min-w-0">
-          <label class="flex flex-col gap-1">
-            Profissional
-            <select
-              gfField
-              formControlName="practitionerId"
-              required
-              [attr.aria-invalid]="practitionerInvalid ? true : null"
-              [attr.aria-describedby]="practitionerInvalid ? 'booking-practitioner-error' : null"
-            >
-              <option value="">Escolher profissional</option>
-              @for (practitioner of practitioners(); track practitioner.id) {
-              <option [value]="practitioner.id">{{ practitioner.name }}</option>
-              }
-            </select>
-          </label>
-          @if (selectedService()?.occupiesPractitioner === false) {
-          <p class="m-0 mt-1 text-xs text-muted">Serviço de máquina — não ocupa o profissional.</p>
-          } @if (practitionerInvalid) {
-          <p id="booking-practitioner-error" class="m-0 mt-1 text-xs/copy text-danger">
-            Selecione um profissional.
-          </p>
-          }
-        </div>
-      </div>
-
-      <div class="mt-4 border-t border-line pt-3">
-        <button
-          gfButton
-          variant="quiet"
-          type="button"
-          class="w-full justify-between"
-          [attr.aria-expanded]="moreOptionsOpen()"
-          aria-controls="booking-more-options"
-          (click)="moreOptionsOpen.set(!moreOptionsOpen())"
-        >
-          <span>{{ moreOptionsOpen() ? 'Menos opções' : 'Mais opções' }}</span>
-          <span class="text-xs font-normal text-muted tabular-nums">{{ optionsSummary() }}</span>
-        </button>
-        <div
-          id="booking-more-options"
-          [hidden]="!moreOptionsOpen()"
-          class="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2"
-        >
-          <div class="min-w-0">
-            <label class="flex flex-col gap-1">
-              Duração (minutos)
-              <input
-                gfField
-                formControlName="durationMinutes"
-                type="number"
-                min="5"
-                max="480"
-                required
-                [attr.aria-invalid]="durationInvalid ? true : null"
-                [attr.aria-describedby]="durationInvalid ? 'booking-duration-error' : null"
-              />
-            </label>
-            @if (durationInvalid) {
-            <p id="booking-duration-error" class="m-0 mt-1 text-xs/copy text-danger">
-              Indique uma duração entre 5 e 480 minutos.
-            </p>
             }
-          </div>
-          <div class="min-w-0">
-            <label class="flex flex-col gap-1">
-              Valor previsto (€)
-              <input
-                gfField
-                formControlName="expectedPrice"
-                type="number"
-                min="0"
-                max="999999.99"
-                step="0.01"
-                required
-                [attr.aria-invalid]="priceInvalid ? true : null"
-                [attr.aria-describedby]="priceInvalid ? 'booking-price-error' : null"
-              />
-            </label>
-            @if (priceInvalid) {
-            <p id="booking-price-error" class="m-0 mt-1 text-xs/copy text-danger">
-              Indique um valor entre 0 e 999 999,99 €.
-            </p>
-            }
-          </div>
-          <div class="min-w-0 md:col-span-2">
-            <label class="flex flex-col gap-1">
-              Observações administrativas
-              <span class="text-xs font-normal text-muted"
-                >Opcional. Não incluir informação clínica.</span
+            <div class="patient-create mt-1 mb-2 flex justify-end">
+              <button gfButton variant="quiet" type="button" (click)="creatingPatient.set(true)">
+                <gf-icon name="plus" />Novo cliente
+              </button>
+            </div>
+            @if (selected(); as patient) {
+              <div
+                class="selected-patient mt-2.5 flex items-center gap-2.5 rounded-lg bg-subtle p-3 [&_button]:ml-auto [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:text-sm"
               >
-              <textarea
-                gfField
-                formControlName="administrativeNotes"
-                maxlength="1000"
-                rows="2"
-                placeholder="Por exemplo, contacto preferencial"
-                [attr.aria-invalid]="notesInvalid ? true : null"
-                [attr.aria-describedby]="notesInvalid ? 'booking-notes-error' : null"
-              ></textarea>
-            </label>
-            @if (notesInvalid) {
-            <p id="booking-notes-error" class="m-0 mt-1 text-xs/copy text-danger">
-              Use até 1000 caracteres.
-            </p>
+                <span
+                  class="grid size-9.5 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700"
+                  >{{ patient.name.slice(0, 1) }}</span
+                ><span
+                  ><strong>{{ patient.name }}</strong
+                  ><small>{{
+                    patient.phone || patient.email || 'Cliente selecionado'
+                  }}</small></span
+                ><button gfButton variant="quiet" type="button" (click)="changePatient()">
+                  Alterar
+                </button>
+              </div>
+            } @else {
+              <p
+                class="m-0 text-xs/copy font-normal text-muted"
+                role="status"
+                [class.min-h-4]="search.value.trim()"
+              >
+                @if (searching() && search.value.trim()) {
+                  A procurar…
+                }
+              </p>
+              @if (searchError()) {
+                <p class="text-xs/copy text-danger" role="alert">{{ searchError() }}</p>
+                <button gfButton type="button" variant="secondary" (click)="retrySearch()">
+                  Tentar novamente
+                </button>
+              } @else if (search.value.trim() && (patients().length || !searching())) {
+                <div
+                  class="patient-options mt-2.5 mb-4.5 max-h-45 overflow-auto rounded-lg border border-line empty:hidden"
+                  role="group"
+                  aria-label="Resultados da pesquisa"
+                >
+                  @for (patient of patients(); track patient.id) {
+                    <button
+                      type="button"
+                      class="flex min-h-11 w-full justify-between gap-2.5 border-b border-line bg-surface p-3 text-left text-sm text-ink hover:bg-subtle compact:block"
+                      (click)="selected.set(patient)"
+                    >
+                      <strong>{{ patient.name }}</strong
+                      ><span class="text-xs text-muted compact:mt-1.5 compact:block">{{
+                        patient.taxNumber || patient.phone || 'Sem contacto'
+                      }}</span>
+                    </button>
+                  } @empty {
+                    <p class="m-0 p-3 text-xs/copy font-normal text-muted">
+                      {{
+                        session.ownAgendaOnly() && (!search.value || search.value.trim().length < 2)
+                          ? 'Pesquise pelo menos dois caracteres ou use «Novo cliente» para criar a ficha.'
+                          : 'Nenhum cliente encontrado. Use «Novo cliente» para criar a ficha.'
+                      }}
+                    </p>
+                  }
+                </div>
+              } @else if (!search.value.trim() && session.ownAgendaOnly()) {
+                <p class="text-xs/copy font-normal text-muted">
+                  Pesquise pelo menos dois caracteres ou use «Novo cliente» para criar a ficha.
+                </p>
+              }
             }
           </div>
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div class="min-w-0 md:col-span-2">
+              <label class="flex flex-col gap-1">
+                Serviço
+                <select
+                  gfField
+                  formControlName="serviceId"
+                  required
+                  [attr.aria-invalid]="serviceInvalid ? true : null"
+                  [attr.aria-describedby]="serviceInvalid ? 'booking-service-error' : null"
+                >
+                  <option value="">Escolher serviço</option>
+                  @for (service of services(); track service.id) {
+                    <option [value]="service.id">{{ service.name }}</option>
+                  }
+                </select>
+              </label>
+              @if (serviceInvalid) {
+                <p id="booking-service-error" class="m-0 mt-1 text-xs/copy text-danger">
+                  Selecione um serviço.
+                </p>
+              }
+            </div>
+            <div class="min-w-0">
+              <label class="flex flex-col gap-1">
+                Data e hora
+                <input
+                  gfField
+                  formControlName="startsAt"
+                  type="datetime-local"
+                  required
+                  min="2000-01-01T00:00"
+                  max="2100-12-31T23:59"
+                  [attr.aria-invalid]="startInvalid ? true : null"
+                  [attr.aria-describedby]="startInvalid ? 'booking-start-error' : null"
+                />
+              </label>
+              @if (startInvalid) {
+                <p id="booking-start-error" class="m-0 mt-1 text-xs/copy text-danger">
+                  {{ fields.startsAt.getError('localTime') || 'Indique a data e a hora.' }}
+                </p>
+              }
+            </div>
+            <div class="min-w-0">
+              <label class="flex flex-col gap-1">
+                Profissional
+                <select
+                  gfField
+                  formControlName="practitionerId"
+                  required
+                  [attr.aria-invalid]="practitionerInvalid ? true : null"
+                  [attr.aria-describedby]="
+                    practitionerInvalid ? 'booking-practitioner-error' : null
+                  "
+                >
+                  <option value="">Escolher profissional</option>
+                  @for (practitioner of practitioners(); track practitioner.id) {
+                    <option [value]="practitioner.id">{{ practitioner.name }}</option>
+                  }
+                </select>
+              </label>
+              @if (selectedService()?.occupiesPractitioner === false) {
+                <p class="m-0 mt-1 text-xs text-muted">
+                  Serviço de máquina — não ocupa o profissional.
+                </p>
+              }
+              @if (practitionerInvalid) {
+                <p id="booking-practitioner-error" class="m-0 mt-1 text-xs/copy text-danger">
+                  Selecione um profissional.
+                </p>
+              }
+            </div>
+          </div>
+
+          <div class="mt-4 border-t border-line pt-3">
+            <button
+              gfButton
+              variant="quiet"
+              type="button"
+              class="w-full justify-between"
+              [attr.aria-expanded]="moreOptionsOpen()"
+              aria-controls="booking-more-options"
+              (click)="moreOptionsOpen.set(!moreOptionsOpen())"
+            >
+              <span>{{ moreOptionsOpen() ? 'Menos opções' : 'Mais opções' }}</span>
+              <span class="text-xs font-normal text-muted tabular-nums">{{
+                optionsSummary()
+              }}</span>
+            </button>
+            <div
+              id="booking-more-options"
+              [hidden]="!moreOptionsOpen()"
+              class="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2"
+            >
+              <div class="min-w-0">
+                <label class="flex flex-col gap-1">
+                  Duração (minutos)
+                  <input
+                    gfField
+                    formControlName="durationMinutes"
+                    type="number"
+                    min="5"
+                    max="480"
+                    required
+                    [attr.aria-invalid]="durationInvalid ? true : null"
+                    [attr.aria-describedby]="durationInvalid ? 'booking-duration-error' : null"
+                  />
+                </label>
+                @if (durationInvalid) {
+                  <p id="booking-duration-error" class="m-0 mt-1 text-xs/copy text-danger">
+                    Indique uma duração entre 5 e 480 minutos.
+                  </p>
+                }
+              </div>
+              <div class="min-w-0">
+                <label class="flex flex-col gap-1">
+                  Valor previsto (€)
+                  <input
+                    gfField
+                    formControlName="expectedPrice"
+                    type="number"
+                    min="0"
+                    max="999999.99"
+                    step="0.01"
+                    required
+                    [attr.aria-invalid]="priceInvalid ? true : null"
+                    [attr.aria-describedby]="priceInvalid ? 'booking-price-error' : null"
+                  />
+                </label>
+                @if (priceInvalid) {
+                  <p id="booking-price-error" class="m-0 mt-1 text-xs/copy text-danger">
+                    Indique um valor entre 0 e 999 999,99 €.
+                  </p>
+                }
+              </div>
+              <div class="min-w-0 md:col-span-2">
+                <label class="flex flex-col gap-1">
+                  Observações administrativas
+                  <span class="text-xs font-normal text-muted"
+                    >Opcional. Não incluir informação clínica.</span
+                  >
+                  <textarea
+                    gfField
+                    formControlName="administrativeNotes"
+                    maxlength="1000"
+                    rows="2"
+                    placeholder="Por exemplo, contacto preferencial"
+                    [attr.aria-invalid]="notesInvalid ? true : null"
+                    [attr.aria-describedby]="notesInvalid ? 'booking-notes-error' : null"
+                  ></textarea>
+                </label>
+                @if (notesInvalid) {
+                  <p id="booking-notes-error" class="m-0 mt-1 text-xs/copy text-danger">
+                    Use até 1000 caracteres.
+                  </p>
+                }
+              </div>
+            </div>
+          </div>
+        </fieldset>
+        @if (isOutsideHours()) {
+          <p class="mt-3 mb-0 text-sm text-muted">
+            Para marcações antes das 08:00 ou depois das 20:00, confirme a disponibilidade com o
+            profissional.
+          </p>
+        }
+        @if (pendingBooking()) {
+          <gf-alert tone="warning" class="mt-3">
+            Não foi possível confirmar se a marcação ficou gravada. Confirme o envio com os mesmos
+            dados ou feche e verifique na agenda.
+          </gf-alert>
+        }
+        @if (error()) {
+          <gf-alert tone="danger" class="mt-3">{{ error() }}</gf-alert>
+        }
+        <div
+          class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-auto"
+        >
+          @if (pendingBooking()) {
+            <button
+              gfButton
+              variant="secondary"
+              type="button"
+              [disabled]="busy()"
+              (click)="closeAndCheckAgenda()"
+            >
+              Fechar e verificar na agenda
+            </button>
+            <button
+              gfButton
+              variant="primary"
+              type="button"
+              [disabled]="busy()"
+              (click)="confirmPendingBooking()"
+            >
+              {{ busy() ? 'A confirmar…' : 'Confirmar envio' }}
+            </button>
+          } @else {
+            <button
+              gfButton
+              variant="secondary"
+              type="button"
+              [disabled]="busy()"
+              (click)="requestClose()"
+            >
+              Cancelar</button
+            ><button
+              gfButton
+              variant="primary"
+              type="submit"
+              [disabled]="busy() || loading() || !services().length || !practitioners().length"
+            >
+              <gf-icon name="check" />{{ busy() ? 'A guardar…' : 'Guardar marcação' }}
+            </button>
+          }
         </div>
-      </div>
-    </fieldset>
-    @if (isOutsideHours()) {
-    <p class="mt-3 mb-0 text-sm text-muted">
-      Para marcações antes das 08:00 ou depois das 20:00, confirme a disponibilidade com o
-      profissional.
-    </p>
-    } @if (pendingBooking()) {
-    <gf-alert tone="warning" class="mt-3">
-      Não foi possível confirmar se a marcação ficou gravada. Confirme o envio com os mesmos dados
-      ou feche e verifique na agenda.
-    </gf-alert>
-    } @if (error()) {
-    <gf-alert tone="danger" class="mt-3">{{ error() }}</gf-alert>
+      </form>
     }
-    <div
-      class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-auto"
-    >
-      @if (pendingBooking()) {
-      <button
-        gfButton
-        variant="secondary"
-        type="button"
-        [disabled]="busy()"
-        (click)="closeAndCheckAgenda()"
+    @if (loading() || catalogError() || !services().length || !practitioners().length) {
+      <div class="mt-4 flex justify-end">
+        <button gfButton variant="secondary" (click)="closed.emit()">Cancelar</button>
+      </div>
+    }
+    @if (confirmDiscard()) {
+      <p>Os dados que introduziu nesta marcação serão perdidos.</p>
+      <div
+        class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-auto"
       >
-        Fechar e verificar na agenda
-      </button>
-      <button
-        gfButton
-        variant="primary"
-        type="button"
-        [disabled]="busy()"
-        (click)="confirmPendingBooking()"
-      >
-        {{ busy() ? 'A confirmar…' : 'Confirmar envio' }}
-      </button>
-      } @else {
-      <button
-        gfButton
-        variant="secondary"
-        type="button"
-        [disabled]="busy()"
-        (click)="requestClose()"
-      >
-        Cancelar</button
-      ><button
-        gfButton
-        variant="primary"
-        type="submit"
-        [disabled]="busy() || loading() || !services().length || !practitioners().length"
-      >
-        <gf-icon name="check" />{{ busy() ? 'A guardar…' : 'Guardar marcação' }}
-      </button>
-      }
-    </div>
-  </form>
-  } @if (loading() || catalogError() || !services().length || !practitioners().length) {
-  <div class="mt-4 flex justify-end">
-    <button gfButton variant="secondary" (click)="closed.emit()">Cancelar</button>
-  </div>
-  } @if (confirmDiscard()) {
-  <p>Os dados que introduziu nesta marcação serão perdidos.</p>
-  <div
-    class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-auto"
-  >
-    <button #continueButton gfButton variant="secondary" type="button" (click)="continueEditing()">
-      Continuar a editar
-    </button>
-    <button gfButton variant="danger" type="button" (click)="discardBooking()">
-      Descartar marcação
-    </button>
-  </div>
-  }
-</gf-dialog>
+        <button
+          #continueButton
+          gfButton
+          variant="secondary"
+          type="button"
+          (click)="continueEditing()"
+        >
+          Continuar a editar
+        </button>
+        <button gfButton variant="danger" type="button" (click)="discardBooking()">
+          Descartar marcação
+        </button>
+      </div>
+    }
+  </gf-dialog>
 }

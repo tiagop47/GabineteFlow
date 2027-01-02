@@ -7,9 +7,10 @@
 </gf-page-header>
 
 @if (syncMessage()) {
-<gf-alert tone="info" class="mb-4">{{ syncMessage() }}</gf-alert>
-} @if (xdAvailable()) {
-<gf-xd-contact-issues [refresh]="issuesRefresh()" (resolved)="list.reload()" />
+  <gf-alert tone="info" class="mb-4">{{ syncMessage() }}</gf-alert>
+}
+@if (xdAvailable()) {
+  <gf-xd-contact-issues [refresh]="issuesRefresh()" (resolved)="list.reload()" />
 }
 
 <section
@@ -30,77 +31,52 @@
     /></label>
     <div class="flex flex-wrap items-center gap-2">
       @if (session.isAdmin()) {
-      <button
-        gfButton
-        variant="secondary"
-        type="button"
-        class="aria-pressed:border-brand-700 aria-pressed:bg-brand-100 aria-pressed:text-brand-800"
-        [attr.aria-pressed]="archivedOnly()"
-        (click)="toggleArchived()"
-      >
-        Arquivados
-      </button>
-      } @if (xdAvailable()) {
-      <button
-        gfButton
-        variant="quiet"
-        type="button"
-        (click)="syncing.set(true)"
-        title="Mostra o que vai mudar antes de importar ou atualizar os clientes do XD"
-      >
-        <gf-icon name="link" class="max-sm:hidden!" />Sincronizar XD
-      </button>
-      <button
-        gfButton
-        variant="quiet"
-        type="button"
-        (click)="importing.set(true)"
-        title="Pesquisar especificamente na base XD"
-      >
-        <gf-icon name="search" class="max-sm:hidden!" />Pesquisa avulsa XD
-      </button>
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          class="aria-pressed:border-brand-700 aria-pressed:bg-brand-100 aria-pressed:text-brand-800"
+          [attr.aria-pressed]="archivedOnly()"
+          (click)="toggleArchived()"
+        >
+          Arquivados
+        </button>
+      }
+      @if (xdAvailable()) {
+        <button
+          gfButton
+          variant="quiet"
+          type="button"
+          (click)="syncing.set(true)"
+          title="Mostra o que vai mudar antes de importar ou atualizar os clientes do XD"
+        >
+          <gf-icon name="link" class="max-sm:hidden!" />Sincronizar XD
+        </button>
+        <button
+          gfButton
+          variant="quiet"
+          type="button"
+          (click)="importing.set(true)"
+          title="Pesquisar especificamente na base XD"
+        >
+          <gf-icon name="search" class="max-sm:hidden!" />Pesquisa avulsa XD
+        </button>
       }
     </div>
   </div>
 
   @if (updatingResults()) {
-  <p class="sr-only" role="status">A procurar clientes.</p>
-  } @if (list.error()) {
-  <gf-load-error class="mt-4" (retry)="list.reload()">{{ list.error() }}</gf-load-error>
+    <p class="sr-only" role="status">A procurar clientes.</p>
+  }
+  @if (list.error()) {
+    <gf-load-error class="mt-4" (retry)="list.reload()">{{ list.error() }}</gf-load-error>
   } @else if (initialLoad() || (list.loading() && !list.items().length)) {
-  <table
-    gfTable
-    class="table-cards pointer-events-none mt-4"
-    aria-hidden="true"
-    data-testid="patients-skeleton"
-  >
-    <thead>
-      <tr>
-        <th scope="col">Cliente</th>
-        <th scope="col">Contacto</th>
-        <th scope="col">NIF</th>
-      </tr>
-    </thead>
-    <tbody>
-      @for (row of skeletonRows; track row) {
-      <tr>
-        <td>
-          <div class="flex items-center gap-3">
-            <gf-skeleton shape="circle" /><gf-skeleton class="flex-1" width="three-quarters" />
-          </div>
-        </td>
-        <td data-label="Contacto"><gf-skeleton width="three-quarters" /></td>
-        <td data-label="NIF"><gf-skeleton width="half" /></td>
-      </tr>
-      }
-    </tbody>
-  </table>
-  } @else if (list.items().length) {
-  <div class="overflow-x-auto">
-    <table gfTable class="table-cards mt-4" [attr.aria-busy]="updatingResults()">
-      <caption class="sr-only">
-        {{ archivedOnly() ? 'Clientes arquivados' : 'Clientes' }}
-      </caption>
+    <table
+      gfTable
+      class="table-cards pointer-events-none mt-4"
+      aria-hidden="true"
+      data-testid="patients-skeleton"
+    >
       <thead>
         <tr>
           <th scope="col">Cliente</th>
@@ -109,112 +85,149 @@
         </tr>
       </thead>
       <tbody>
-        @for (patient of list.items(); track patient.id) {
-        <tr>
-          <td>
-            <a
-              class="flex min-h-11 items-center gap-3 font-semibold text-ink no-underline"
-              [routerLink]="updatingResults() ? null : ['/pacientes', patient.id]"
-              ><span
-                class="grid size-9.5 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700"
-                aria-hidden="true"
-                >{{ patient.name.slice(0, 1).toUpperCase() }}</span
-              ><span class="min-w-0 flex-1">
-                <span class="block wrap-anywhere">{{ patient.name }}</span>
-                @if (patient.isArchived) {
-                <gf-badge tone="warning" class="mt-1">Arquivado</gf-badge>
-                }
-              </span></a
-            >
-          </td>
-          <td data-label="Contacto" class="text-muted">
-            @if (patient.phone || patient.email) {
-            <div class="flex flex-col gap-1">
-              @if (patient.phone) {
-              <span class="wrap-anywhere">{{ patient.phone }}</span>
-              } @if (patient.email) {
-              <!-- On a phone the card shows one contact: the email only when there is no phone. -->
-              <span class="text-sm wrap-anywhere" [class]="patient.phone ? 'max-md:hidden' : ''"
-                >{{ patient.email }}</span
-              >
-              }
-            </div>
-            } @else { Por preencher }
-          </td>
-          <td data-label="NIF" class="text-muted">{{ patient.taxNumber || '—' }}</td>
-        </tr>
+        @for (row of skeletonRows; track row) {
+          <tr>
+            <td>
+              <div class="flex items-center gap-3">
+                <gf-skeleton shape="circle" /><gf-skeleton class="flex-1" width="three-quarters" />
+              </div>
+            </td>
+            <td data-label="Contacto"><gf-skeleton width="three-quarters" /></td>
+            <td data-label="NIF"><gf-skeleton width="half" /></td>
+          </tr>
         }
       </tbody>
     </table>
-  </div>
+  } @else if (list.items().length) {
+    <div class="overflow-x-auto">
+      <table gfTable class="table-cards mt-4" [attr.aria-busy]="updatingResults()">
+        <caption class="sr-only">
+          {{
+            archivedOnly() ? 'Clientes arquivados' : 'Clientes'
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Cliente</th>
+            <th scope="col">Contacto</th>
+            <th scope="col">NIF</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (patient of list.items(); track patient.id) {
+            <tr>
+              <td>
+                <a
+                  class="flex min-h-11 items-center gap-3 font-semibold text-ink no-underline"
+                  [routerLink]="updatingResults() ? null : ['/pacientes', patient.id]"
+                  ><span
+                    class="grid size-9.5 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700"
+                    aria-hidden="true"
+                    >{{ patient.name.slice(0, 1).toUpperCase() }}</span
+                  ><span class="min-w-0 flex-1">
+                    <span class="block wrap-anywhere">{{ patient.name }}</span>
+                    @if (patient.isArchived) {
+                      <gf-badge tone="warning" class="mt-1">Arquivado</gf-badge>
+                    }
+                  </span></a
+                >
+              </td>
+              <td data-label="Contacto" class="text-muted">
+                @if (patient.phone || patient.email) {
+                  <div class="flex flex-col gap-1">
+                    @if (patient.phone) {
+                      <span class="wrap-anywhere">{{ patient.phone }}</span>
+                    }
+                    @if (patient.email) {
+                      <!-- On a phone the card shows one contact: the email only when there is no phone. -->
+                      <span
+                        class="text-sm wrap-anywhere"
+                        [class]="patient.phone ? 'max-md:hidden' : ''"
+                        >{{ patient.email }}</span
+                      >
+                    }
+                  </div>
+                } @else {
+                  Por preencher
+                }
+              </td>
+              <td data-label="NIF" class="text-muted">{{ patient.taxNumber || '—' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
   } @else if (searchQuery().trim()) {
-  <gf-empty-state
-    title="Não encontrámos esse cliente."
-    description="Experimente outro nome, telemóvel ou NIF."
-  >
-    @if (!updatingResults() && !archivedOnly()) {
-    <button
-      gfButton
-      variant="primary"
-      type="button"
-      class="mt-4 whitespace-normal"
-      (click)="openEditor(searchQuery().trim())"
+    <gf-empty-state
+      title="Não encontrámos esse cliente."
+      description="Experimente outro nome, telemóvel ou NIF."
     >
-      Criar cliente com «{{ searchQuery().trim() }}»
-    </button>
-    }
-  </gf-empty-state>
+      @if (!updatingResults() && !archivedOnly()) {
+        <button
+          gfButton
+          variant="primary"
+          type="button"
+          class="mt-4 whitespace-normal"
+          (click)="openEditor(searchQuery().trim())"
+        >
+          Criar cliente com «{{ searchQuery().trim() }}»
+        </button>
+      }
+    </gf-empty-state>
   } @else if (archivedOnly()) {
-  <gf-empty-state
-    title="Sem clientes arquivados."
-    description="Os clientes arquivados aparecem aqui e podem ser reativados quando necessário."
-  />
+    <gf-empty-state
+      title="Sem clientes arquivados."
+      description="Os clientes arquivados aparecem aqui e podem ser reativados quando necessário."
+    />
   } @else {
-  <gf-empty-state
-    title="A primeira ficha começa aqui."
-    [description]="
+    <gf-empty-state
+      title="A primeira ficha começa aqui."
+      [description]="
         xdAvailable()
           ? 'Crie um cliente ou importe a sua carteira de clientes do XD.'
           : 'Crie a primeira ficha de cliente.'
       "
-  >
-    @if (xdAvailable()) {
-    <div class="mt-4 flex flex-wrap justify-center gap-3">
-      <button gfButton variant="primary" type="button" (click)="syncing.set(true)">
-        <gf-icon name="link" />Importar clientes do XD
-      </button>
-      <button gfButton variant="secondary" type="button" (click)="openEditor()">
-        Criar novo cliente local
-      </button>
-    </div>
-    } @else {
-    <button gfButton variant="primary" type="button" class="mt-4" (click)="openEditor()">
-      Criar cliente
-    </button>
-    }
-  </gf-empty-state>
-  } @if (!list.error() && (list.totalCount() > 0 || list.totalPages() > 1)) {
-  <gf-pagination
-    label="Paginação de clientes"
-    [page]="list.page()"
-    [totalCount]="list.totalCount()"
-    [disabled]="updatingResults()"
-    (pageChange)="list.move($event)"
-  />
+    >
+      @if (xdAvailable()) {
+        <div class="mt-4 flex flex-wrap justify-center gap-3">
+          <button gfButton variant="primary" type="button" (click)="syncing.set(true)">
+            <gf-icon name="link" />Importar clientes do XD
+          </button>
+          <button gfButton variant="secondary" type="button" (click)="openEditor()">
+            Criar novo cliente local
+          </button>
+        </div>
+      } @else {
+        <button gfButton variant="primary" type="button" class="mt-4" (click)="openEditor()">
+          Criar cliente
+        </button>
+      }
+    </gf-empty-state>
+  }
+  @if (!list.error() && (list.totalCount() > 0 || list.totalPages() > 1)) {
+    <gf-pagination
+      label="Paginação de clientes"
+      [page]="list.page()"
+      [totalCount]="list.totalCount()"
+      [disabled]="updatingResults()"
+      (pageChange)="list.move($event)"
+    />
   }
 </section>
 
 @if (editor()) {
-<gf-patient-editor
-  [initialName]="creationName()"
-  [initialPhone]="creationPhone()"
-  [initialTaxNumber]="creationTaxNumber()"
-  (closed)="editor.set(false)"
-  (saved)="created($event)"
-/>
-} @if (importing()) {
-<gf-xd-import (closed)="importing.set(false)" (saved)="created($event)" />
-} @if (syncing()) {
-<gf-xd-sync (closed)="syncing.set(false)" (synced)="synced($event)" />
+  <gf-patient-editor
+    [initialName]="creationName()"
+    [initialPhone]="creationPhone()"
+    [initialTaxNumber]="creationTaxNumber()"
+    (closed)="editor.set(false)"
+    (saved)="created($event)"
+  />
+}
+@if (importing()) {
+  <gf-xd-import (closed)="importing.set(false)" (saved)="created($event)" />
+}
+@if (syncing()) {
+  <gf-xd-sync (closed)="syncing.set(false)" (synced)="synced($event)" />
 }
 <gf-unsaved-leave-dialog [departure]="departure" />

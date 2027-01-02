@@ -9,698 +9,787 @@
 </gf-page-header>
 
 @if (openingReadFailed()) {
-<div class="mb-4 flex flex-wrap items-center gap-3">
-  <gf-alert tone="warning">Não foi possível verificar a abertura da caixa.</gf-alert>
-  <button gfButton variant="secondary" [disabled]="openingLoading()" (click)="loadOpening()">
-    {{ openingLoading() ? 'A verificar…' : 'Verificar abertura novamente' }}
-  </button>
-</div>
-} @else if (cashClosedToday()) {
-<gf-alert tone="warning" class="mb-4">
-  A caixa de hoje ainda não foi aberta.
-  <a routerLink="/caixa" class="ml-1 font-semibold text-current underline">Abrir caixa</a>
-</gf-alert>
-} @if (error()) {
-<gf-load-error class="mb-4" [busy]="loading()" (retry)="load()">{{ error() }}</gf-load-error>
-} @if (recoveryUnreadable()) {
-<div class="mb-4 flex flex-wrap items-center gap-3" role="alert">
-  <gf-alert tone="danger" class="min-w-0 flex-1">
-    Não foi possível ler o registo de uma venda anterior. @if (unreadableRecoveryKey(); as key) {
-    <p class="my-2 wrap-anywhere">Referência: {{ key }}</p>
-    <p class="m-0">{{ recoveryNote() || 'Verifique se a venda ficou registada.' }}</p>
-    } @else { Contacte o suporte para confirmar a venda anterior antes de registar outra. }
-  </gf-alert>
-  @if (unreadableRecoveryKey()) {
-  <button type="button" gfButton variant="secondary" [disabled]="busy()" (click)="recover()">
-    {{ recoveryAction() === 'verifying' ? 'A verificar…' : 'Verificar venda anterior' }}
-  </button>
-  }
-</div>
-} @else if (pending()) {
-<div class="mb-4 flex flex-wrap items-center gap-3" role="status">
-  <gf-alert tone="warning" class="min-w-0 flex-1">
-    {{ recoveryNote() || 'Ficou uma venda por confirmar. Repita com a mesma chave para recuperar o
-    registo sem o duplicar.' }} @if (recoveryMismatch(); as mismatch) {
-    <p class="my-2 wrap-anywhere">
-      Venda encontrada: {{ mismatch.reference }} · {{ euros(mismatch.total) }} · {{
-      methodLabels[mismatch.method] }} · {{ ticketDate(mismatch) }}
-    </p>
-    <p class="m-0">
-      <a routerLink="/vendas/historico" class="font-semibold text-current underline"
-        >Ver no histórico</a
-      >
-    </p>
-    }
-  </gf-alert>
-  <div class="flex flex-wrap gap-3">
-    @if (!recoveryMismatch()) {
-    <button
-      gfButton
-      variant="primary"
-      [disabled]="busy() || packTemplatesLoading()"
-      (click)="finish()"
-    >
-      {{ recoveryAction() === 'retrying' ? 'A repetir…' : 'Repetir venda' }}
+  <div class="mb-4 flex flex-wrap items-center gap-3">
+    <gf-alert tone="warning">Não foi possível verificar a abertura da caixa.</gf-alert>
+    <button gfButton variant="secondary" [disabled]="openingLoading()" (click)="loadOpening()">
+      {{ openingLoading() ? 'A verificar…' : 'Verificar abertura novamente' }}
     </button>
-    }
-    <button type="button" gfButton variant="secondary" [disabled]="busy()" (click)="recover()">
-      {{ recoveryAction() === 'verifying' ? 'A verificar…' : 'Verificar' }}
-    </button>
-    @if (recoveryMismatch() || recoveryRejectedNotFound()) { @if (confirmingDiscardMismatch()) {
-    <button
-      type="button"
-      gfButton
-      variant="secondary"
-      [disabled]="busy()"
-      (click)="cancelDiscardMismatch()"
-    >
-      Cancelar
-    </button>
-    <button
-      type="button"
-      gfButton
-      variant="danger"
-      [disabled]="busy()"
-      (click)="discardMismatchedAttempt()"
-    >
-      Confirmar descarte
-    </button>
-    } @else {
-    <button
-      type="button"
-      gfButton
-      variant="secondary"
-      [disabled]="busy()"
-      (click)="requestDiscardMismatch()"
-    >
-      Descartar tentativa
-    </button>
-    } }
   </div>
-</div>
-} @if (!paying() && paymentError(); as failure) {
-<gf-alert tone="danger" class="mb-4">{{ failure }}</gf-alert>
-} @if (preselectNotice(); as notice) {
-<gf-alert tone="info" class="mb-4">{{ notice }}</gf-alert>
-} @if (loading()) {
-<p class="sr-only" role="status">A carregar artigos.</p>
-<div class="sales-layout" aria-hidden="true">
-  <div
-    gfCard
-    class="sales-catalog p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
-  >
-    <gf-skeleton width="half" />
-    <gf-skeleton width="three-quarters" />
-    <div class="sales-tiles">
-      @for (tile of skeletonTiles; track tile) {
-      <gf-skeleton shape="block" />
+} @else if (cashClosedToday()) {
+  <gf-alert tone="warning" class="mb-4">
+    A caixa de hoje ainda não foi aberta.
+    <a routerLink="/caixa" class="ml-1 font-semibold text-current underline">Abrir caixa</a>
+  </gf-alert>
+}
+@if (error()) {
+  <gf-load-error class="mb-4" [busy]="loading()" (retry)="load()">{{ error() }}</gf-load-error>
+}
+@if (recoveryUnreadable()) {
+  <div class="mb-4 flex flex-wrap items-center gap-3" role="alert">
+    <gf-alert tone="danger" class="min-w-0 flex-1">
+      Não foi possível ler o registo de uma venda anterior.
+      @if (unreadableRecoveryKey(); as key) {
+        <p class="my-2 wrap-anywhere">Referência: {{ key }}</p>
+        <p class="m-0">{{ recoveryNote() || 'Verifique se a venda ficou registada.' }}</p>
+      } @else {
+        Contacte o suporte para confirmar a venda anterior antes de registar outra.
+      }
+    </gf-alert>
+    @if (unreadableRecoveryKey()) {
+      <button type="button" gfButton variant="secondary" [disabled]="busy()" (click)="recover()">
+        {{ recoveryAction() === 'verifying' ? 'A verificar…' : 'Verificar venda anterior' }}
+      </button>
+    }
+  </div>
+} @else if (pending()) {
+  <div class="mb-4 flex flex-wrap items-center gap-3" role="status">
+    <gf-alert tone="warning" class="min-w-0 flex-1">
+      {{
+        recoveryNote() ||
+          'Ficou uma venda por confirmar. Repita com a mesma chave para recuperar o
+    registo sem o duplicar.'
+      }}
+      @if (recoveryMismatch(); as mismatch) {
+        <p class="my-2 wrap-anywhere">
+          Venda encontrada: {{ mismatch.reference }} · {{ euros(mismatch.total) }} ·
+          {{ methodLabels[mismatch.method] }} · {{ ticketDate(mismatch) }}
+        </p>
+        <p class="m-0">
+          <a routerLink="/vendas/historico" class="font-semibold text-current underline"
+            >Ver no histórico</a
+          >
+        </p>
+      }
+    </gf-alert>
+    <div class="flex flex-wrap gap-3">
+      @if (!recoveryMismatch()) {
+        <button
+          gfButton
+          variant="primary"
+          [disabled]="busy() || packTemplatesLoading()"
+          (click)="finish()"
+        >
+          {{ recoveryAction() === 'retrying' ? 'A repetir…' : 'Repetir venda' }}
+        </button>
+      }
+      <button type="button" gfButton variant="secondary" [disabled]="busy()" (click)="recover()">
+        {{ recoveryAction() === 'verifying' ? 'A verificar…' : 'Verificar' }}
+      </button>
+      @if (recoveryMismatch() || recoveryRejectedNotFound()) {
+        @if (confirmingDiscardMismatch()) {
+          <button
+            type="button"
+            gfButton
+            variant="secondary"
+            [disabled]="busy()"
+            (click)="cancelDiscardMismatch()"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            gfButton
+            variant="danger"
+            [disabled]="busy()"
+            (click)="discardMismatchedAttempt()"
+          >
+            Confirmar descarte
+          </button>
+        } @else {
+          <button
+            type="button"
+            gfButton
+            variant="secondary"
+            [disabled]="busy()"
+            (click)="requestDiscardMismatch()"
+          >
+            Descartar tentativa
+          </button>
+        }
       }
     </div>
   </div>
-  <div
-    gfCard
-    class="sales-basket p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
-  >
-    <gf-skeleton width="quarter" />
-    <gf-skeleton />
-    <gf-skeleton width="half" />
+}
+@if (!paying() && paymentError(); as failure) {
+  <gf-alert tone="danger" class="mb-4">{{ failure }}</gf-alert>
+}
+@if (preselectNotice(); as notice) {
+  <gf-alert tone="info" class="mb-4">{{ notice }}</gf-alert>
+}
+@if (loading()) {
+  <p class="sr-only" role="status">A carregar artigos.</p>
+  <div class="sales-layout" aria-hidden="true">
+    <div
+      gfCard
+      class="sales-catalog p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+    >
+      <gf-skeleton width="half" />
+      <gf-skeleton width="three-quarters" />
+      <div class="sales-tiles">
+        @for (tile of skeletonTiles; track tile) {
+          <gf-skeleton shape="block" />
+        }
+      </div>
+    </div>
+    <div
+      gfCard
+      class="sales-basket p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+    >
+      <gf-skeleton width="quarter" />
+      <gf-skeleton />
+      <gf-skeleton width="half" />
+    </div>
   </div>
-</div>
 } @else {
-<div class="sales-layout">
-  <section
-    gfCard
-    class="sales-catalog p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
-    aria-label="Artigos"
-  >
-    <div class="sales-customer">
-      <span class="sales-customer-name">
-        <small>Cliente</small>
-        {{ patient()?.name ?? 'Cliente final' }}
-      </span>
+  <div class="sales-layout">
+    <section
+      gfCard
+      class="sales-catalog p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+      aria-label="Artigos"
+    >
+      <div class="sales-customer">
+        <span class="sales-customer-name">
+          <small>Cliente</small>
+          {{ patient()?.name ?? 'Cliente final' }}
+        </span>
+        <button
+          type="button"
+          gfButton
+          variant="secondary"
+          [disabled]="frozen()"
+          (click)="openPatientDialog()"
+        >
+          <gf-icon name="people" /> Selecionar
+        </button>
+      </div>
+
+      <div class="sales-search">
+        <label class="sr-only" for="pos-search-input">Procurar artigo</label>
+        <div class="sales-search-box">
+          <gf-icon name="search" class="sales-search-icon" />
+          <input
+            id="pos-search-input"
+            gfField
+            type="search"
+            autocomplete="off"
+            class="sales-search-input"
+            placeholder="Nome ou código…"
+            [ngModel]="search()"
+            (ngModelChange)="changeSearch($event)"
+          />
+          @if (search().trim()) {
+            <button
+              type="button"
+              class="sales-search-clear"
+              aria-label="Limpar pesquisa"
+              (click)="clearSearch()"
+            >
+              <gf-icon name="close" />
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (!search().trim() && (hasMultipleKinds() || showFamilyChips())) {
+        <div class="sales-filters" role="group" aria-label="Filtros do catálogo">
+          @if (hasMultipleKinds()) {
+            <div class="sales-chips-wrap">
+              <div class="sales-chips" gfChipsScrollCue role="group" aria-label="Tipo de item">
+                <button
+                  type="button"
+                  class="sales-chip"
+                  [class.active]="selectedKind() === 'all'"
+                  [attr.aria-pressed]="selectedKind() === 'all'"
+                  (click)="selectKind('all')"
+                >
+                  @if (selectedKind() === 'all') {
+                    <gf-icon name="check" />
+                  }
+                  Todos
+                </button>
+                <button
+                  type="button"
+                  class="sales-chip"
+                  [class.active]="selectedKind() === 'Service'"
+                  [attr.aria-pressed]="selectedKind() === 'Service'"
+                  (click)="selectKind('Service')"
+                >
+                  @if (selectedKind() === 'Service') {
+                    <gf-icon name="check" />
+                  }
+                  Serviços
+                </button>
+                <button
+                  type="button"
+                  class="sales-chip"
+                  [class.active]="selectedKind() === 'Product'"
+                  [attr.aria-pressed]="selectedKind() === 'Product'"
+                  (click)="selectKind('Product')"
+                >
+                  @if (selectedKind() === 'Product') {
+                    <gf-icon name="check" />
+                  }
+                  Produtos
+                </button>
+              </div>
+            </div>
+          }
+          @if (showFamilyChips()) {
+            <div class="sales-chips-wrap">
+              <div class="sales-chips" gfChipsScrollCue role="group" aria-label="Famílias">
+                <button
+                  type="button"
+                  class="sales-chip"
+                  [class.active]="selectedFamilyId() === null"
+                  [attr.aria-pressed]="selectedFamilyId() === null"
+                  (click)="selectFamily(null)"
+                >
+                  @if (selectedFamilyId() === null) {
+                    <gf-icon name="check" />
+                  }
+                  Todas
+                </button>
+                @for (family of rootFamilies(); track family.id) {
+                  <button
+                    type="button"
+                    class="sales-chip"
+                    [class.active]="
+                      selectedFamilyId() === family.id || selectedRootFamilyId() === family.id
+                    "
+                    [attr.aria-pressed]="
+                      selectedFamilyId() === family.id || selectedRootFamilyId() === family.id
+                    "
+                    (click)="selectFamily(family.id)"
+                  >
+                    @if (selectedFamilyId() === family.id || selectedRootFamilyId() === family.id) {
+                      <gf-icon name="check" />
+                    }
+                    {{ family.name }}
+                  </button>
+                }
+                @if (hasUnassignedArticles()) {
+                  <button
+                    type="button"
+                    class="sales-chip"
+                    [class.active]="selectedFamilyId() === noFamilyId"
+                    [attr.aria-pressed]="selectedFamilyId() === noFamilyId"
+                    (click)="selectFamily(noFamilyId)"
+                  >
+                    @if (selectedFamilyId() === noFamilyId) {
+                      <gf-icon name="check" />
+                    }
+                    Sem família
+                  </button>
+                }
+              </div>
+            </div>
+          }
+          @if (subfamilyFilter(); as sub) {
+            <div class="sales-chips-wrap sales-subchips">
+              <div class="sales-chips" gfChipsScrollCue role="group" aria-label="Subfamílias">
+                <button
+                  type="button"
+                  class="sales-chip"
+                  [attr.data-subfamily-all]="sub.parent.id"
+                  [class.active]="selectedFamilyId() === sub.parent.id"
+                  [attr.aria-pressed]="selectedFamilyId() === sub.parent.id"
+                  (click)="selectFamily(sub.parent.id)"
+                >
+                  @if (selectedFamilyId() === sub.parent.id) {
+                    <gf-icon name="check" />
+                  }
+                  Tudo em {{ sub.parent.name }}
+                </button>
+                @for (child of sub.children; track child.id) {
+                  <button
+                    type="button"
+                    class="sales-chip"
+                    [class.active]="selectedFamilyId() === child.id"
+                    [attr.aria-pressed]="selectedFamilyId() === child.id"
+                    (click)="selectFamily(child.id)"
+                  >
+                    @if (selectedFamilyId() === child.id) {
+                      <gf-icon name="check" />
+                    }
+                    {{ child.name }}
+                  </button>
+                }
+              </div>
+            </div>
+          }
+          @if (hasActiveFilters()) {
+            <div class="flex justify-start">
+              <button type="button" class="sales-chip sales-chip-clear" (click)="clearFilters()">
+                <gf-icon name="close" /> Limpar filtros
+              </button>
+            </div>
+          }
+        </div>
+      }
+
+      <div class="sales-tiles">
+        @for (article of pageTiles().articles; track article.id) {
+          @let qty = cartQuantity(article.id);
+          <button
+            type="button"
+            class="sales-tile"
+            [class.sales-tile-in-cart]="qty > 0"
+            [disabled]="frozen()"
+            (click)="add(article)"
+          >
+            <span class="sales-tile-title">{{ article.name }}</span>
+            <div class="sales-tile-top">
+              <span class="sales-tile-meta">
+                {{
+                  familyName(article.familyId) ??
+                    (article.kind === 'Service' ? 'Serviço' : 'Produto')
+                }}
+              </span>
+              @if (qty > 0) {
+                <span class="sales-tile-qty" [attr.aria-label]="qty + ' no cesto'">×{{ qty }}</span>
+              }
+            </div>
+            <div class="sales-tile-bottom">
+              @if (packSessions(article.id); as sessions) {
+                <gf-badge tone="info"
+                  >Pack · {{ countLabel(sessions, 'sessão', 'sessões') }}</gf-badge
+                >
+              }
+              <strong class="sales-tile-price tabular-nums">{{ euros(article.price) }}</strong>
+            </div>
+          </button>
+        }
+      </div>
+
+      @if (tileCount() > pageSize()) {
+        <gf-pagination
+          label="Páginas de artigos"
+          [page]="page()"
+          [totalCount]="tileCount()"
+          [pageSize]="pageSize()"
+          (pageChange)="goToPage($event)"
+        />
+      }
+      @if (!tileCount() && !error()) {
+        @if (search().trim()) {
+          <gf-empty-state
+            title="Nenhum artigo encontrado"
+            description="Experimente outro nome ou código."
+          />
+        } @else if (articles().length) {
+          <gf-empty-state title="Sem artigos para este filtro" />
+        } @else {
+          <gf-empty-state title="Ainda não há artigos para vender">
+            @if (isAdmin()) {
+              <a class="mt-2 inline-block" routerLink="/artigos">Criar ou importar artigos</a>
+            }
+          </gf-empty-state>
+        }
+      }
+    </section>
+
+    <aside
+      id="pos-basket"
+      tabindex="-1"
+      gfCard
+      class="sales-basket p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+      aria-label="Artigos da venda"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <h2>Cesto</h2>
+          @if (totalItems() > 0) {
+            <gf-badge tone="info">{{ totalItems() }}</gf-badge>
+          }
+        </div>
+        @if (cart().length > 0 && !frozen()) {
+          <button
+            gfButton
+            variant="quiet"
+            type="button"
+            class="min-h-11 text-sm"
+            (click)="clearCart()"
+          >
+            Limpar
+          </button>
+        }
+      </div>
+      @if (needsPatientForPack()) {
+        <gf-alert tone="warning">
+          {{
+            packTemplatesFailed()
+              ? 'Não foi possível verificar os packs de sessões. Selecione um
+      cliente para continuar.'
+              : 'Selecione um cliente para vender um pack de sessões.'
+          }}
+        </gf-alert>
+      }
+      @if (!cart().length) {
+        <p class="sales-empty">Escolha um artigo para o adicionar.</p>
+      }
+      <ul class="sales-lines">
+        @for (line of cart(); track line.article.id) {
+          <li>
+            <span class="sales-line-name">
+              {{ line.article.name }}
+              @if (packSessions(line.article.id); as sessions) {
+                <gf-badge tone="info"
+                  >Pack · {{ countLabel(sessions, 'sessão', 'sessões') }}</gf-badge
+                >
+              }
+            </span>
+            <span class="sales-line-qty">
+              <button
+                type="button"
+                gfButton
+                variant="secondary"
+                [disabled]="frozen()"
+                [attr.aria-label]="'Retirar uma unidade de ' + line.article.name"
+                (click)="setQuantity(line, line.quantity - 1)"
+              >
+                −
+              </button>
+              <span aria-live="polite">{{ line.quantity }}</span>
+              <button
+                type="button"
+                gfButton
+                variant="secondary"
+                [disabled]="frozen()"
+                [attr.aria-label]="'Acrescentar uma unidade de ' + line.article.name"
+                (click)="setQuantity(line, line.quantity + 1)"
+              >
+                +
+              </button>
+            </span>
+            <strong class="tabular-nums">{{ euros(line.article.price * line.quantity) }}</strong>
+          </li>
+        }
+      </ul>
+      <div class="sales-total">
+        <span>Total</span>
+        <strong class="tabular-nums">{{ euros(total()) }}</strong>
+      </div>
       <button
+        gfButton
+        variant="primary"
         type="button"
+        class="min-h-14 w-full rounded-full! text-lg font-semibold"
+        [disabled]="(!cart().length && !pending()) || packTemplatesLoading()"
+        (click)="openPayment()"
+      >
+        Finalizar
+      </button>
+    </aside>
+  </div>
+  <div class="sales-mobile-bar lg:hidden" role="region" aria-label="Resumo rápido do cesto">
+    <div class="min-w-0">
+      <p class="m-0 text-xs font-medium text-muted">
+        @if (cart().length > 0) {
+          {{ countLabel(totalItems(), 'artigo', 'artigos') }}
+        } @else if (pending()) {
+          Venda por confirmar
+        } @else {
+          Cesto vazio
+        }
+      </p>
+      <p class="m-0 text-xl font-semibold text-ink tabular-nums">{{ euros(total()) }}</p>
+    </div>
+    <div class="flex items-center gap-2">
+      <button
         gfButton
         variant="secondary"
-        [disabled]="frozen()"
-        (click)="openPatientDialog()"
+        type="button"
+        class="min-h-12 rounded-full!"
+        [disabled]="!cart().length && !pending()"
+        (click)="scrollToBasket()"
       >
-        <gf-icon name="people" /> Selecionar
+        Cesto
+      </button>
+      <button
+        gfButton
+        variant="primary"
+        type="button"
+        class="min-h-12 rounded-full! px-5 font-semibold"
+        [disabled]="(!cart().length && !pending()) || packTemplatesLoading()"
+        (click)="openPayment()"
+      >
+        Cobrar
       </button>
     </div>
-
-    <div class="sales-search">
-      <label class="sr-only" for="pos-search-input">Procurar artigo</label>
-      <div class="sales-search-box">
-        <gf-icon name="search" class="sales-search-icon" />
+  </div>
+}
+@if (choosingPatient()) {
+  <gf-dialog title="Cliente da venda" [busy]="busy()" (closed)="requestClosePatientDialog()">
+    @if (creatingPatient()) {
+      <form (submit)="$event.preventDefault(); createPatient()">
+        <label>
+          Nome
+          <input
+            gfField
+            type="text"
+            name="newPatientName"
+            maxlength="100"
+            required
+            [ngModel]="newPatient().name"
+            (ngModelChange)="changeNewPatient('name', $event)"
+          />
+        </label>
+        <label>
+          Telemóvel
+          <input
+            gfField
+            type="tel"
+            name="newPatientPhone"
+            maxlength="20"
+            [attr.aria-describedby]="invalidNewPatientPhone() ? 'new-patient-phone-warning' : null"
+            [ngModel]="newPatient().phone"
+            (ngModelChange)="changeNewPatient('phone', $event)"
+          />
+        </label>
+        @if (invalidNewPatientPhone()) {
+          <p class="m-0 text-xs text-warning" id="new-patient-phone-warning">
+            Este número não parece um telemóvel válido; os lembretes SMS podem falhar.
+          </p>
+        }
+        <label>
+          NIF
+          <input
+            gfField
+            type="text"
+            name="newPatientTax"
+            maxlength="30"
+            [ngModel]="newPatient().taxNumber"
+            (ngModelChange)="changeNewPatient('taxNumber', $event)"
+          />
+        </label>
+        <p class="sales-note">Com o NIF, a ficha liga-se sozinha quando o cliente existir no XD.</p>
+        @if (patientError()) {
+          <p
+            class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+            role="alert"
+          >
+            {{ patientError() }}
+          </p>
+        }
+        <div
+          class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+        >
+          <button
+            type="button"
+            gfButton
+            variant="secondary"
+            [disabled]="busy()"
+            (click)="backToPatientSearch()"
+          >
+            Voltar
+          </button>
+          <button
+            type="submit"
+            gfButton
+            variant="primary"
+            [disabled]="busy() || !newPatient().name.trim()"
+          >
+            {{ busy() ? 'A criar…' : 'Criar e usar nesta venda' }}
+          </button>
+        </div>
+      </form>
+    } @else {
+      <label>
+        Nome, telefone ou NIF
         <input
-          id="pos-search-input"
           gfField
           type="search"
           autocomplete="off"
-          class="sales-search-input"
-          placeholder="Nome ou código…"
-          [ngModel]="search()"
-          (ngModelChange)="changeSearch($event)"
+          [ngModel]="patientQuery()"
+          (ngModelChange)="searchPatients($event)"
         />
-        @if (search().trim()) {
+      </label>
+      @if (searchingPatients()) {
+        <p role="status" class="text-sm text-muted">A procurar clientes.</p>
+      }
+      <ul class="sales-patients">
+        @for (option of patientResults(); track option.id) {
+          <li>
+            <button type="button" gfButton variant="secondary" (click)="chooseSearchResult(option)">
+              {{ option.name }}
+              @if (option.phone) {
+                · {{ option.phone }}
+              }
+              @if (option.taxNumber) {
+                · NIF {{ option.taxNumber }}
+              }
+            </button>
+          </li>
+        }
+      </ul>
+      @if (patientError()) {
+        <p
+          class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+          role="alert"
+        >
+          {{ patientError() }}
+        </p>
+      } @else if (
+        !searchingPatients() && patientQuery().trim().length >= 2 && !patientResults().length
+      ) {
+        <p role="status" class="text-sm text-muted">Nenhum cliente encontrado.</p>
+      }
+      <div
+        class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+      >
+        <button type="button" gfButton variant="secondary" (click)="choosePatient(null)">
+          Sem cliente
+        </button>
+        <button type="button" gfButton variant="primary" (click)="startNewPatient()">
+          <gf-icon name="plus" /> Novo cliente
+        </button>
+      </div>
+    }
+    @if (confirmPatientDiscard()) {
+      <gf-dialog
+        title="Descartar novo cliente?"
+        [busy]="busy()"
+        (closed)="confirmPatientDiscard.set(false)"
+      >
+        <p class="m-0">Os dados do novo cliente ainda não foram guardados e serão perdidos.</p>
+        <div
+          class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+        >
+          <button
+            gfButton
+            variant="secondary"
+            type="button"
+            (click)="confirmPatientDiscard.set(false)"
+          >
+            Continuar a editar
+          </button>
+          <button gfButton variant="danger" type="button" (click)="discardPatientDialog()">
+            Descartar e fechar
+          </button>
+        </div>
+      </gf-dialog>
+    }
+  </gf-dialog>
+}
+@if (paying()) {
+  <gf-dialog title="Finalizar venda" [busy]="busy()" (closed)="paying.set(false)">
+    <div class="sales-pay">
+      <p class="sales-due">
+        <span>A pagar</span>
+        <strong class="tabular-nums">{{ euros(total()) }}</strong>
+      </p>
+      <p class="sales-customer">
+        @if (pending()) {
+          <span class="sales-customer-name">
+            <small>Cliente</small>
+            Mantido na venda por confirmar
+          </span>
+        } @else {
+          <span class="sales-customer-name">
+            <small>Cliente</small>
+            {{ patient()?.name ?? 'Sem cliente (Cliente final)' }}
+          </span>
+          <button
+            type="button"
+            gfButton
+            variant="secondary"
+            [disabled]="busy()"
+            (click)="openPatientDialog()"
+          >
+            {{ patient() ? 'Trocar' : 'Indicar cliente' }}
+          </button>
+        }
+      </p>
+      <fieldset class="m-0 flex flex-col gap-2 border-0 p-0">
+        <legend class="mb-1 text-sm font-medium text-ink">Método de pagamento</legend>
+        <div class="sales-methods grid grid-cols-2 gap-3">
+          @for (option of methods; track option.value) {
+            <button
+              type="button"
+              class="flex min-h-14 items-center justify-center gap-2 rounded-xl border px-3 py-2 text-base font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+              [class.border-brand-700]="method() === option.value"
+              [class.bg-brand-50]="method() === option.value"
+              [class.text-brand-700]="method() === option.value"
+              [class.font-semibold]="method() === option.value"
+              [class.border-line-strong]="method() !== option.value"
+              [class.bg-surface]="method() !== option.value"
+              [class.text-ink]="method() !== option.value"
+              [attr.aria-pressed]="method() === option.value"
+              [disabled]="busy() || !!pending()"
+              (click)="method.set(option.value)"
+            >
+              @if (method() === option.value) {
+                <gf-icon name="check" />
+              }
+              <span>{{ option.label }}</span>
+            </button>
+          }
+        </div>
+      </fieldset>
+      <p class="sales-note">O talão não serve de fatura. A fatura é emitida à parte.</p>
+      @if (paymentError()) {
+        <gf-alert id="sale-payment-error" tone="danger"> {{ paymentError() }} </gf-alert>
+      }
+      <div
+        class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+      >
         <button
           type="button"
-          class="sales-search-clear"
-          aria-label="Limpar pesquisa"
-          (click)="clearSearch()"
+          gfButton
+          variant="secondary"
+          [disabled]="busy()"
+          (click)="paying.set(false)"
         >
-          <gf-icon name="close" />
+          Cancelar
         </button>
-        }
-      </div>
-    </div>
-
-    @if (!search().trim() && (hasMultipleKinds() || showFamilyChips())) {
-    <div class="sales-filters" role="group" aria-label="Filtros do catálogo">
-      @if (hasMultipleKinds()) {
-      <div class="sales-chips-wrap">
-        <div class="sales-chips" gfChipsScrollCue role="group" aria-label="Tipo de item">
-          <button
-            type="button"
-            class="sales-chip"
-            [class.active]="selectedKind() === 'all'"
-            [attr.aria-pressed]="selectedKind() === 'all'"
-            (click)="selectKind('all')"
-          >
-            @if (selectedKind() === 'all') { <gf-icon name="check" /> } Todos
-          </button>
-          <button
-            type="button"
-            class="sales-chip"
-            [class.active]="selectedKind() === 'Service'"
-            [attr.aria-pressed]="selectedKind() === 'Service'"
-            (click)="selectKind('Service')"
-          >
-            @if (selectedKind() === 'Service') { <gf-icon name="check" /> } Serviços
-          </button>
-          <button
-            type="button"
-            class="sales-chip"
-            [class.active]="selectedKind() === 'Product'"
-            [attr.aria-pressed]="selectedKind() === 'Product'"
-            (click)="selectKind('Product')"
-          >
-            @if (selectedKind() === 'Product') { <gf-icon name="check" /> } Produtos
-          </button>
-        </div>
-      </div>
-      } @if (showFamilyChips()) {
-      <div class="sales-chips-wrap">
-        <div class="sales-chips" gfChipsScrollCue role="group" aria-label="Famílias">
-          <button
-            type="button"
-            class="sales-chip"
-            [class.active]="selectedFamilyId() === null"
-            [attr.aria-pressed]="selectedFamilyId() === null"
-            (click)="selectFamily(null)"
-          >
-            @if (selectedFamilyId() === null) { <gf-icon name="check" /> } Todas
-          </button>
-          @for (family of rootFamilies(); track family.id) {
-          <button
-            type="button"
-            class="sales-chip"
-            [class.active]="
-              selectedFamilyId() === family.id || selectedRootFamilyId() === family.id
-            "
-            [attr.aria-pressed]="
-              selectedFamilyId() === family.id || selectedRootFamilyId() === family.id
-            "
-            (click)="selectFamily(family.id)"
-          >
-            @if (selectedFamilyId() === family.id || selectedRootFamilyId() === family.id) {
-            <gf-icon name="check" /> } {{ family.name }}
-          </button>
-          } @if (hasUnassignedArticles()) {
-          <button
-            type="button"
-            class="sales-chip"
-            [class.active]="selectedFamilyId() === noFamilyId"
-            [attr.aria-pressed]="selectedFamilyId() === noFamilyId"
-            (click)="selectFamily(noFamilyId)"
-          >
-            @if (selectedFamilyId() === noFamilyId) { <gf-icon name="check" /> } Sem família
-          </button>
+        <button
+          type="button"
+          gfButton
+          variant="primary"
+          [disabled]="busy() || packTemplatesLoading()"
+          (click)="finish()"
+        >
+          @if (busy()) {
+            A registar…
+          } @else if (pending()) {
+            Repetir venda
+          } @else {
+            Confirmar venda
           }
-        </div>
-      </div>
-      } @if (subfamilyFilter(); as sub) {
-      <div class="sales-chips-wrap sales-subchips">
-        <div class="sales-chips" gfChipsScrollCue role="group" aria-label="Subfamílias">
-          <button
-            type="button"
-            class="sales-chip"
-            [attr.data-subfamily-all]="sub.parent.id"
-            [class.active]="selectedFamilyId() === sub.parent.id"
-            [attr.aria-pressed]="selectedFamilyId() === sub.parent.id"
-            (click)="selectFamily(sub.parent.id)"
-          >
-            @if (selectedFamilyId() === sub.parent.id) { <gf-icon name="check" /> } Tudo em {{
-            sub.parent.name }}
-          </button>
-          @for (child of sub.children; track child.id) {
-          <button
-            type="button"
-            class="sales-chip"
-            [class.active]="selectedFamilyId() === child.id"
-            [attr.aria-pressed]="selectedFamilyId() === child.id"
-            (click)="selectFamily(child.id)"
-          >
-            @if (selectedFamilyId() === child.id) { <gf-icon name="check" /> } {{ child.name }}
-          </button>
-          }
-        </div>
-      </div>
-      } @if (hasActiveFilters()) {
-      <div class="flex justify-start">
-        <button type="button" class="sales-chip sales-chip-clear" (click)="clearFilters()">
-          <gf-icon name="close" /> Limpar filtros
         </button>
       </div>
-      }
     </div>
-    }
-
-    <div class="sales-tiles">
-      @for (article of pageTiles().articles; track article.id) { @let qty =
-      cartQuantity(article.id);
-      <button
-        type="button"
-        class="sales-tile"
-        [class.sales-tile-in-cart]="qty > 0"
-        [disabled]="frozen()"
-        (click)="add(article)"
-      >
-        <span class="sales-tile-title">{{ article.name }}</span>
-        <div class="sales-tile-top">
-          <span class="sales-tile-meta">
-            {{ familyName(article.familyId) ?? (article.kind === 'Service' ? 'Serviço' : 'Produto')
-            }}
-          </span>
-          @if (qty > 0) {
-          <span class="sales-tile-qty" [attr.aria-label]="qty + ' no cesto'">×{{ qty }}</span>
-          }
-        </div>
-        <div class="sales-tile-bottom">
-          @if (packSessions(article.id); as sessions) {
-          <gf-badge tone="info">Pack · {{ countLabel(sessions, 'sessão', 'sessões') }}</gf-badge>
-          }
-          <strong class="sales-tile-price tabular-nums">{{ euros(article.price) }}</strong>
-        </div>
-      </button>
-      }
-    </div>
-
-    @if (tileCount() > pageSize()) {
-    <gf-pagination
-      label="Páginas de artigos"
-      [page]="page()"
-      [totalCount]="tileCount()"
-      [pageSize]="pageSize()"
-      (pageChange)="goToPage($event)"
-    />
-    } @if (!tileCount() && !error()) { @if (search().trim()) {
-    <gf-empty-state
-      title="Nenhum artigo encontrado"
-      description="Experimente outro nome ou código."
-    />
-    } @else if (articles().length) {
-    <gf-empty-state title="Sem artigos para este filtro" />
-    } @else {
-    <gf-empty-state title="Ainda não há artigos para vender">
-      @if (isAdmin()) {
-      <a class="mt-2 inline-block" routerLink="/artigos">Criar ou importar artigos</a>
-      }
-    </gf-empty-state>
-    } }
-  </section>
-
-  <aside
-    id="pos-basket"
-    tabindex="-1"
-    gfCard
-    class="sales-basket p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
-    aria-label="Artigos da venda"
-  >
-    <div class="flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2">
-        <h2>Cesto</h2>
-        @if (totalItems() > 0) {
-        <gf-badge tone="info">{{ totalItems() }}</gf-badge>
-        }
-      </div>
-      @if (cart().length > 0 && !frozen()) {
-      <button gfButton variant="quiet" type="button" class="min-h-11 text-sm" (click)="clearCart()">
-        Limpar
-      </button>
-      }
-    </div>
-    @if (needsPatientForPack()) {
-    <gf-alert tone="warning">
-      {{ packTemplatesFailed() ? 'Não foi possível verificar os packs de sessões. Selecione um
-      cliente para continuar.' : 'Selecione um cliente para vender um pack de sessões.' }}
-    </gf-alert>
-    } @if (!cart().length) {
-    <p class="sales-empty">Escolha um artigo para o adicionar.</p>
-    }
-    <ul class="sales-lines">
-      @for (line of cart(); track line.article.id) {
-      <li>
-        <span class="sales-line-name">
-          {{ line.article.name }} @if (packSessions(line.article.id); as sessions) {
-          <gf-badge tone="info">Pack · {{ countLabel(sessions, 'sessão', 'sessões') }}</gf-badge>
-          }
-        </span>
-        <span class="sales-line-qty">
-          <button
-            type="button"
-            gfButton
-            variant="secondary"
-            [disabled]="frozen()"
-            [attr.aria-label]="'Retirar uma unidade de ' + line.article.name"
-            (click)="setQuantity(line, line.quantity - 1)"
-          >
-            −
-          </button>
-          <span aria-live="polite">{{ line.quantity }}</span>
-          <button
-            type="button"
-            gfButton
-            variant="secondary"
-            [disabled]="frozen()"
-            [attr.aria-label]="'Acrescentar uma unidade de ' + line.article.name"
-            (click)="setQuantity(line, line.quantity + 1)"
-          >
-            +
-          </button>
-        </span>
-        <strong class="tabular-nums">{{ euros(line.article.price * line.quantity) }}</strong>
-      </li>
-      }
-    </ul>
-    <div class="sales-total">
-      <span>Total</span>
-      <strong class="tabular-nums">{{ euros(total()) }}</strong>
-    </div>
-    <button
-      gfButton
-      variant="primary"
-      type="button"
-      class="min-h-14 w-full rounded-full! text-lg font-semibold"
-      [disabled]="(!cart().length && !pending()) || packTemplatesLoading()"
-      (click)="openPayment()"
-    >
-      Finalizar
-    </button>
-  </aside>
-</div>
-<div class="sales-mobile-bar lg:hidden" role="region" aria-label="Resumo rápido do cesto">
-  <div class="min-w-0">
-    <p class="m-0 text-xs font-medium text-muted">
-      @if (cart().length > 0) { {{ countLabel(totalItems(), 'artigo', 'artigos') }} } @else if
-      (pending()) { Venda por confirmar } @else { Cesto vazio }
-    </p>
-    <p class="m-0 text-xl font-semibold text-ink tabular-nums">{{ euros(total()) }}</p>
-  </div>
-  <div class="flex items-center gap-2">
-    <button
-      gfButton
-      variant="secondary"
-      type="button"
-      class="min-h-12 rounded-full!"
-      [disabled]="!cart().length && !pending()"
-      (click)="scrollToBasket()"
-    >
-      Cesto
-    </button>
-    <button
-      gfButton
-      variant="primary"
-      type="button"
-      class="min-h-12 rounded-full! px-5 font-semibold"
-      [disabled]="(!cart().length && !pending()) || packTemplatesLoading()"
-      (click)="openPayment()"
-    >
-      Cobrar
-    </button>
-  </div>
-</div>
-} @if (choosingPatient()) {
-<gf-dialog title="Cliente da venda" [busy]="busy()" (closed)="requestClosePatientDialog()">
-  @if (creatingPatient()) {
-  <form (submit)="$event.preventDefault(); createPatient()">
-    <label>
-      Nome
-      <input
-        gfField
-        type="text"
-        name="newPatientName"
-        maxlength="100"
-        required
-        [ngModel]="newPatient().name"
-        (ngModelChange)="changeNewPatient('name', $event)"
-      />
-    </label>
-    <label>
-      Telemóvel
-      <input
-        gfField
-        type="tel"
-        name="newPatientPhone"
-        maxlength="20"
-        [attr.aria-describedby]="invalidNewPatientPhone() ? 'new-patient-phone-warning' : null"
-        [ngModel]="newPatient().phone"
-        (ngModelChange)="changeNewPatient('phone', $event)"
-      />
-    </label>
-    @if (invalidNewPatientPhone()) {
-    <p class="m-0 text-xs text-warning" id="new-patient-phone-warning">
-      Este número não parece um telemóvel válido; os lembretes SMS podem falhar.
-    </p>
-    }
-    <label>
-      NIF
-      <input
-        gfField
-        type="text"
-        name="newPatientTax"
-        maxlength="30"
-        [ngModel]="newPatient().taxNumber"
-        (ngModelChange)="changeNewPatient('taxNumber', $event)"
-      />
-    </label>
-    <p class="sales-note">Com o NIF, a ficha liga-se sozinha quando o cliente existir no XD.</p>
-    @if (patientError()) {
-    <p
-      class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
-      role="alert"
-    >
-      {{ patientError() }}
-    </p>
-    }
+  </gf-dialog>
+}
+@if (ticket(); as sale) {
+  <gf-thermal-ticket
+    type="sale"
+    [clinicName]="session.user()?.clinicName || 'GabineteFlow'"
+    [date]="ticketDate(sale)"
+    [operator]="session.user()?.name || 'Operador'"
+    [patientName]="sale.patientName ?? ''"
+    [amount]="sale.total"
+    [paymentMethod]="sale.method"
+    [sale]="sale"
+    (closed)="ticket.set(null)"
+  />
+}
+@if (establishmentChanging()) {
+  <gf-dialog title="A mudar de gabinete…" [busy]="true" [dismissible]="false">
+    <p role="status">Aguarde enquanto é carregado o gabinete selecionado.</p>
+  </gf-dialog>
+} @else if (confirmDeparture()) {
+  <gf-dialog title="Descartar a venda?" (closed)="decideDeparture(false)">
+    <p>Os artigos desta venda ainda estão no carrinho. Se continuar, o carrinho será limpo.</p>
     <div
       class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
     >
-      <button
-        type="button"
-        gfButton
-        variant="secondary"
-        [disabled]="busy()"
-        (click)="backToPatientSearch()"
-      >
-        Voltar
+      <button gfButton variant="secondary" type="button" (click)="decideDeparture(false)">
+        Continuar no POS
       </button>
-      <button
-        type="submit"
-        gfButton
-        variant="primary"
-        [disabled]="busy() || !newPatient().name.trim()"
-      >
-        {{ busy() ? 'A criar…' : 'Criar e usar nesta venda' }}
-      </button>
-    </div>
-  </form>
-  } @else {
-  <label>
-    Nome, telefone ou NIF
-    <input
-      gfField
-      type="search"
-      autocomplete="off"
-      [ngModel]="patientQuery()"
-      (ngModelChange)="searchPatients($event)"
-    />
-  </label>
-  @if (searchingPatients()) {
-  <p role="status" class="text-sm text-muted">A procurar clientes.</p>
-  }
-  <ul class="sales-patients">
-    @for (option of patientResults(); track option.id) {
-    <li>
-      <button type="button" gfButton variant="secondary" (click)="chooseSearchResult(option)">
-        {{ option.name }} @if (option.phone) { · {{ option.phone }} } @if (option.taxNumber) { · NIF
-        {{ option.taxNumber }} }
-      </button>
-    </li>
-    }
-  </ul>
-  @if (patientError()) {
-  <p
-    class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
-    role="alert"
-  >
-    {{ patientError() }}
-  </p>
-  } @else if (!searchingPatients() && patientQuery().trim().length >= 2 && !patientResults().length)
-  {
-  <p role="status" class="text-sm text-muted">Nenhum cliente encontrado.</p>
-  }
-  <div
-    class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-  >
-    <button type="button" gfButton variant="secondary" (click)="choosePatient(null)">
-      Sem cliente
-    </button>
-    <button type="button" gfButton variant="primary" (click)="startNewPatient()">
-      <gf-icon name="plus" /> Novo cliente
-    </button>
-  </div>
-  } @if (confirmPatientDiscard()) {
-  <gf-dialog
-    title="Descartar novo cliente?"
-    [busy]="busy()"
-    (closed)="confirmPatientDiscard.set(false)"
-  >
-    <p class="m-0">Os dados do novo cliente ainda não foram guardados e serão perdidos.</p>
-    <div
-      class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
-      <button gfButton variant="secondary" type="button" (click)="confirmPatientDiscard.set(false)">
-        Continuar a editar
-      </button>
-      <button gfButton variant="danger" type="button" (click)="discardPatientDialog()">
-        Descartar e fechar
+      <button gfButton variant="danger" type="button" (click)="decideDeparture(true)">
+        Descartar e continuar
       </button>
     </div>
   </gf-dialog>
-  }
-</gf-dialog>
-} @if (paying()) {
-<gf-dialog title="Finalizar venda" [busy]="busy()" (closed)="paying.set(false)">
-  <div class="sales-pay">
-    <p class="sales-due">
-      <span>A pagar</span>
-      <strong class="tabular-nums">{{ euros(total()) }}</strong>
-    </p>
-    <p class="sales-customer">
-      @if (pending()) {
-      <span class="sales-customer-name">
-        <small>Cliente</small>
-        Mantido na venda por confirmar
-      </span>
-      } @else {
-      <span class="sales-customer-name">
-        <small>Cliente</small>
-        {{ patient()?.name ?? 'Sem cliente (Cliente final)' }}
-      </span>
-      <button
-        type="button"
-        gfButton
-        variant="secondary"
-        [disabled]="busy()"
-        (click)="openPatientDialog()"
-      >
-        {{ patient() ? 'Trocar' : 'Indicar cliente' }}
-      </button>
-      }
-    </p>
-    <fieldset class="m-0 flex flex-col gap-2 border-0 p-0">
-      <legend class="mb-1 text-sm font-medium text-ink">Método de pagamento</legend>
-      <div class="sales-methods grid grid-cols-2 gap-3">
-        @for (option of methods; track option.value) {
-        <button
-          type="button"
-          class="flex min-h-14 items-center justify-center gap-2 rounded-xl border px-3 py-2 text-base font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-          [class.border-brand-700]="method() === option.value"
-          [class.bg-brand-50]="method() === option.value"
-          [class.text-brand-700]="method() === option.value"
-          [class.font-semibold]="method() === option.value"
-          [class.border-line-strong]="method() !== option.value"
-          [class.bg-surface]="method() !== option.value"
-          [class.text-ink]="method() !== option.value"
-          [attr.aria-pressed]="method() === option.value"
-          [disabled]="busy() || !!pending()"
-          (click)="method.set(option.value)"
-        >
-          @if (method() === option.value) { <gf-icon name="check" /> }
-          <span>{{ option.label }}</span>
-        </button>
-        }
-      </div>
-    </fieldset>
-    <p class="sales-note">O talão não serve de fatura. A fatura é emitida à parte.</p>
-    @if (paymentError()) {
-    <gf-alert id="sale-payment-error" tone="danger"> {{ paymentError() }} </gf-alert>
-    }
-    <div
-      class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
-      <button
-        type="button"
-        gfButton
-        variant="secondary"
-        [disabled]="busy()"
-        (click)="paying.set(false)"
-      >
-        Cancelar
-      </button>
-      <button
-        type="button"
-        gfButton
-        variant="primary"
-        [disabled]="busy() || packTemplatesLoading()"
-        (click)="finish()"
-      >
-        @if (busy()) { A registar… } @else if (pending()) { Repetir venda } @else { Confirmar venda
-        }
-      </button>
-    </div>
-  </div>
-</gf-dialog>
-} @if (ticket(); as sale) {
-<gf-thermal-ticket
-  type="sale"
-  [clinicName]="session.user()?.clinicName || 'GabineteFlow'"
-  [date]="ticketDate(sale)"
-  [operator]="session.user()?.name || 'Operador'"
-  [patientName]="sale.patientName ?? ''"
-  [amount]="sale.total"
-  [paymentMethod]="sale.method"
-  [sale]="sale"
-  (closed)="ticket.set(null)"
-/>
-} @if (establishmentChanging()) {
-<gf-dialog title="A mudar de gabinete…" [busy]="true" [dismissible]="false">
-  <p role="status">Aguarde enquanto é carregado o gabinete selecionado.</p>
-</gf-dialog>
-} @else if (confirmDeparture()) {
-<gf-dialog title="Descartar a venda?" (closed)="decideDeparture(false)">
-  <p>Os artigos desta venda ainda estão no carrinho. Se continuar, o carrinho será limpo.</p>
-  <div
-    class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-  >
-    <button gfButton variant="secondary" type="button" (click)="decideDeparture(false)">
-      Continuar no POS
-    </button>
-    <button gfButton variant="danger" type="button" (click)="decideDeparture(true)">
-      Descartar e continuar
-    </button>
-  </div>
-</gf-dialog>
 }

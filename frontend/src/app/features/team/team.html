@@ -15,346 +15,369 @@
   "
 >
   @if (mode !== 'establishments') {
-  <button
-    actions
-    gfButton
-    type="button"
-    [variant]="mode === 'employees' && !showCreateForm() ? 'primary' : 'secondary'"
-    (click)="focusCreatePanel()"
-  >
-    Novo funcionário
-  </button>
+    <button
+      actions
+      gfButton
+      type="button"
+      [variant]="mode === 'employees' && !showCreateForm() ? 'primary' : 'secondary'"
+      (click)="focusCreatePanel()"
+    >
+      Novo funcionário
+    </button>
   }
 </gf-page-header>
 @if (mode !== 'employees') {
-<gf-team-establishments-panel
-  [mode]="mode"
-  [establishments]="establishments()"
-  [loading]="establishmentsLoading()"
-  [error]="establishmentsError()"
-  [externalBusy]="establishmentsBusy()"
-  [reloadEstablishments]="reloadEstablishmentsList"
-  (retryRequested)="retryEstablishments()"
-  (establishmentUpdated)="onEstablishmentUpdated($event)"
-/>
-} @if (mode !== 'establishments') {
-<div class="team-grid" [class.team-grid-single]="!showCreateForm()">
-  <section
-    gfCard
-    class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
-  >
-    <h2>Equipa da organização</h2>
-    <form class="search-form" role="search" (submit)="$event.preventDefault(); load()">
-      <label class="search-field"
-        >Pesquisar por nome<input gfField type="search" [formControl]="query" maxlength="100"
-      /></label>
-    </form>
-    <div class="team-filter-bar">
-      <label class="check">
-        <input type="checkbox" [checked]="showInactive()" (change)="toggleShowInactive()" />
-        <span>Mostrar inativos</span>
-      </label>
-    </div>
-    @if (loading()) {
-    <p class="sr-only" role="status">A carregar funcionários.</p>
-    @if (members().length === 0) {
-    <div class="grid gap-2" aria-hidden="true">
-      @for (row of skeletonRows; track row) {
-      <div gfCard class="grid gap-2 p-3">
-        <gf-skeleton width="half" />
-        <gf-skeleton width="three-quarters" />
+  <gf-team-establishments-panel
+    [mode]="mode"
+    [establishments]="establishments()"
+    [loading]="establishmentsLoading()"
+    [error]="establishmentsError()"
+    [externalBusy]="establishmentsBusy()"
+    [reloadEstablishments]="reloadEstablishmentsList"
+    (retryRequested)="retryEstablishments()"
+    (establishmentUpdated)="onEstablishmentUpdated($event)"
+  />
+}
+@if (mode !== 'establishments') {
+  <div class="team-grid" [class.team-grid-single]="!showCreateForm()">
+    <section
+      gfCard
+      class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
+    >
+      <h2>Equipa da organização</h2>
+      <form class="search-form" role="search" (submit)="$event.preventDefault(); load()">
+        <label class="search-field"
+          >Pesquisar por nome<input gfField type="search" [formControl]="query" maxlength="100"
+        /></label>
+      </form>
+      <div class="team-filter-bar">
+        <label class="check">
+          <input type="checkbox" [checked]="showInactive()" (change)="toggleShowInactive()" />
+          <span>Mostrar inativos</span>
+        </label>
       </div>
-      }
-    </div>
-    } } @if (listError(); as failure) {
-    <div class="mb-4 flex flex-wrap items-center gap-3">
-      <gf-alert tone="danger" class="min-w-0 flex-1">{{ failure }}</gf-alert>
-      <button gfButton variant="secondary" (click)="retryList()">Tentar novamente</button>
-    </div>
-    }
-    <div class="member-list">
-      @for (member of members(); track member.id) {
-      <button
-        type="button"
-        class="member-row"
-        [class.member-row-selected]="selected()?.id === member.id"
-        [attr.aria-pressed]="selected()?.id === member.id"
-        [disabled]="memberRowLocked()"
-        (click)="select(member)"
-      >
-        <span class="member-avatar" aria-hidden="true">{{ initial(member.name) }}</span>
-        <span class="member-main">
-          <strong class="member-name">{{ member.name }}</strong>
-          <span class="member-meta"
-            >{{ member.username }} · {{ member.active ? 'Ativo' : 'Inativo' }}</span
-          >
-          @if (memberRoles(member); as memberRole) {
-          <span class="member-meta">{{ memberRole }}</span>
-          } @if ( member.userId === session.user()?.id && session.user()?.organizationRole ===
-          'Leader' ) {
-          <gf-badge tone="info" class="member-badge">Líder da organização</gf-badge>
-          } @if (member.active) {
-          <span class="member-meta"
-            >{{ hasAgenda(member) ? 'Com agenda neste gabinete' : 'Sem agenda neste gabinete'
-            }}</span
-          >
-          }
-        </span>
-      </button>
-      } @empty { @if (!loading() && !listError()) { @if (query.value.trim()) {
-      <gf-empty-state
-        title="Sem resultados"
-        description="Não encontrámos funcionários com esse nome."
-      />
-      } @else {
-      <gf-empty-state
-        title="Ainda não existem funcionários"
-        description="Crie a primeira conta de acesso à equipa."
-      >
-        <button gfButton variant="secondary" type="button" (click)="focusCreatePanel()">
-          Criar funcionário
-        </button>
-      </gf-empty-state>
-      } } }
-    </div>
-    @if (totalCount() > 0 || page() > 1) {
-    <gf-pagination
-      label="Paginação de funcionários"
-      [page]="page()"
-      [totalCount]="totalCount()"
-      [pageSize]="20"
-      [disabled]="loading()"
-      (pageChange)="load($event)"
-    />
-    }
-  </section>
-  <section
-    gfCard
-    class="create-panel panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
-    #createPanel
-    id="create-employee-panel"
-    [hidden]="!showCreateForm()"
-  >
-    <div class="panel-header flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h2>Novo funcionário</h2>
-      </div>
-      <button
-        gfButton
-        type="button"
-        variant="secondary"
-        [attr.aria-expanded]="showCreateForm()"
-        aria-controls="create-employee-body"
-        (click)="toggleCreateForm()"
-      >
-        Ocultar formulário
-      </button>
-    </div>
-    @if (mode === 'employees' && establishmentsError(); as failure) {
-    <div class="mb-4 flex flex-wrap items-center gap-3">
-      <gf-alert tone="danger" class="min-w-0 flex-1">{{ failure }}</gf-alert>
-      <button
-        gfButton
-        variant="secondary"
-        type="button"
-        [disabled]="establishmentsLoading()"
-        (click)="retryEstablishments()"
-      >
-        {{ establishmentsLoading() ? 'A carregar…' : 'Tentar novamente' }}
-      </button>
-    </div>
-    }
-    <div id="create-employee-body" [hidden]="!showCreateForm()">
-      <p class="subtle text-sm/copy text-muted">
-        Cria uma conta real com o papel e gabinete escolhidos. Apenas o papel Funcionário cria um
-        perfil de agenda automaticamente.
-      </p>
-      <form [formGroup]="createForm" (ngSubmit)="create()">
-        <fieldset class="m-0 grid min-w-0 gap-4 border-0 p-0" [disabled]="busy()">
-          <div class="grid gap-1.5">
-            <label for="create-name">Nome</label>
-            <input
-              id="create-name"
-              gfField
-              formControlName="name"
-              maxlength="100"
-              required
-              autocomplete="name"
-              [attr.aria-invalid]="createFieldInvalid('name') ? 'true' : null"
-              [attr.aria-describedby]="createFieldInvalid('name') ? 'create-name-error' : null"
-            />
-            @if (createFieldInvalid('name')) {
-            <p class="m-0 text-xs/copy text-danger" id="create-name-error" role="alert">
-              {{ createFieldError('name') }}
-            </p>
+      @if (loading()) {
+        <p class="sr-only" role="status">A carregar funcionários.</p>
+        @if (members().length === 0) {
+          <div class="grid gap-2" aria-hidden="true">
+            @for (row of skeletonRows; track row) {
+              <div gfCard class="grid gap-2 p-3">
+                <gf-skeleton width="half" />
+                <gf-skeleton width="three-quarters" />
+              </div>
             }
           </div>
-          <div class="grid gap-1.5">
-            <label for="create-username">Nome de acesso</label>
-            <input
-              id="create-username"
-              gfField
-              formControlName="username"
-              maxlength="100"
-              required
-              autocomplete="off"
-              [attr.aria-invalid]="createFieldInvalid('username') ? 'true' : null"
-              [attr.aria-describedby]="
+        }
+      }
+      @if (listError(); as failure) {
+        <div class="mb-4 flex flex-wrap items-center gap-3">
+          <gf-alert tone="danger" class="min-w-0 flex-1">{{ failure }}</gf-alert>
+          <button gfButton variant="secondary" (click)="retryList()">Tentar novamente</button>
+        </div>
+      }
+      <div class="member-list">
+        @for (member of members(); track member.id) {
+          <button
+            type="button"
+            class="member-row"
+            [class.member-row-selected]="selected()?.id === member.id"
+            [attr.aria-pressed]="selected()?.id === member.id"
+            [disabled]="memberRowLocked()"
+            (click)="select(member)"
+          >
+            <span class="member-avatar" aria-hidden="true">{{ initial(member.name) }}</span>
+            <span class="member-main">
+              <strong class="member-name">{{ member.name }}</strong>
+              <span class="member-meta"
+                >{{ member.username }} · {{ member.active ? 'Ativo' : 'Inativo' }}</span
+              >
+              @if (memberRoles(member); as memberRole) {
+                <span class="member-meta">{{ memberRole }}</span>
+              }
+              @if (
+                member.userId === session.user()?.id &&
+                session.user()?.organizationRole === 'Leader'
+              ) {
+                <gf-badge tone="info" class="member-badge">Líder da organização</gf-badge>
+              }
+              @if (member.active) {
+                <span class="member-meta">{{
+                  hasAgenda(member) ? 'Com agenda neste gabinete' : 'Sem agenda neste gabinete'
+                }}</span>
+              }
+            </span>
+          </button>
+        } @empty {
+          @if (!loading() && !listError()) {
+            @if (query.value.trim()) {
+              <gf-empty-state
+                title="Sem resultados"
+                description="Não encontrámos funcionários com esse nome."
+              />
+            } @else {
+              <gf-empty-state
+                title="Ainda não existem funcionários"
+                description="Crie a primeira conta de acesso à equipa."
+              >
+                <button gfButton variant="secondary" type="button" (click)="focusCreatePanel()">
+                  Criar funcionário
+                </button>
+              </gf-empty-state>
+            }
+          }
+        }
+      </div>
+      @if (totalCount() > 0 || page() > 1) {
+        <gf-pagination
+          label="Paginação de funcionários"
+          [page]="page()"
+          [totalCount]="totalCount()"
+          [pageSize]="20"
+          [disabled]="loading()"
+          (pageChange)="load($event)"
+        />
+      }
+    </section>
+    <section
+      gfCard
+      class="create-panel panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
+      #createPanel
+      id="create-employee-panel"
+      [hidden]="!showCreateForm()"
+    >
+      <div class="panel-header flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2>Novo funcionário</h2>
+        </div>
+        <button
+          gfButton
+          type="button"
+          variant="secondary"
+          [attr.aria-expanded]="showCreateForm()"
+          aria-controls="create-employee-body"
+          (click)="toggleCreateForm()"
+        >
+          Ocultar formulário
+        </button>
+      </div>
+      @if (mode === 'employees' && establishmentsError(); as failure) {
+        <div class="mb-4 flex flex-wrap items-center gap-3">
+          <gf-alert tone="danger" class="min-w-0 flex-1">{{ failure }}</gf-alert>
+          <button
+            gfButton
+            variant="secondary"
+            type="button"
+            [disabled]="establishmentsLoading()"
+            (click)="retryEstablishments()"
+          >
+            {{ establishmentsLoading() ? 'A carregar…' : 'Tentar novamente' }}
+          </button>
+        </div>
+      }
+      <div id="create-employee-body" [hidden]="!showCreateForm()">
+        <p class="subtle text-sm/copy text-muted">
+          Cria uma conta real com o papel e gabinete escolhidos. Apenas o papel Funcionário cria um
+          perfil de agenda automaticamente.
+        </p>
+        <form [formGroup]="createForm" (ngSubmit)="create()">
+          <fieldset class="m-0 grid min-w-0 gap-4 border-0 p-0" [disabled]="busy()">
+            <div class="grid gap-1.5">
+              <label for="create-name">Nome</label>
+              <input
+                id="create-name"
+                gfField
+                formControlName="name"
+                maxlength="100"
+                required
+                autocomplete="name"
+                [attr.aria-invalid]="createFieldInvalid('name') ? 'true' : null"
+                [attr.aria-describedby]="createFieldInvalid('name') ? 'create-name-error' : null"
+              />
+              @if (createFieldInvalid('name')) {
+                <p class="m-0 text-xs/copy text-danger" id="create-name-error" role="alert">
+                  {{ createFieldError('name') }}
+                </p>
+              }
+            </div>
+            <div class="grid gap-1.5">
+              <label for="create-username">Nome de acesso</label>
+              <input
+                id="create-username"
+                gfField
+                formControlName="username"
+                maxlength="100"
+                required
+                autocomplete="off"
+                [attr.aria-invalid]="createFieldInvalid('username') ? 'true' : null"
+                [attr.aria-describedby]="
                   createFieldInvalid('username') ? 'create-username-error' : null
                 "
-            />
-            @if (createFieldInvalid('username')) {
-            <p class="m-0 text-xs/copy text-danger" id="create-username-error" role="alert">
-              {{ createFieldError('username') }}
-            </p>
-            }
-          </div>
-          <div class="grid gap-1.5">
-            <label for="create-email">Email da conta (opcional)</label>
-            <input
-              id="create-email"
-              gfField
-              type="email"
-              formControlName="email"
-              maxlength="254"
-              autocomplete="email"
-              [attr.aria-invalid]="createFieldInvalid('email') ? 'true' : null"
-              [attr.aria-describedby]="
+              />
+              @if (createFieldInvalid('username')) {
+                <p class="m-0 text-xs/copy text-danger" id="create-username-error" role="alert">
+                  {{ createFieldError('username') }}
+                </p>
+              }
+            </div>
+            <div class="grid gap-1.5">
+              <label for="create-email">Email da conta (opcional)</label>
+              <input
+                id="create-email"
+                gfField
+                type="email"
+                formControlName="email"
+                maxlength="254"
+                autocomplete="email"
+                [attr.aria-invalid]="createFieldInvalid('email') ? 'true' : null"
+                [attr.aria-describedby]="
                   'create-email-help' + (createFieldInvalid('email') ? ' create-email-error' : '')
                 "
-            />
-            <small id="create-email-help"
-              >Será necessário confirmar este endereço. A recuperação por email ainda não está
-              disponível.</small
-            >
-            @if (createFieldInvalid('email')) {
-            <p class="m-0 text-xs/copy text-danger" id="create-email-error" role="alert">
-              {{ createFieldError('email') }}
-            </p>
-            }
-          </div>
-          <div class="grid gap-1.5">
-            <label for="create-password">Palavra-passe inicial</label>
-            <gf-password-field [disabled]="busy()">
-              <input
-                id="create-password"
-                gfField
-                type="password"
-                formControlName="password"
-                minlength="15"
-                maxlength="512"
-                required
-                autocomplete="new-password"
-                [attr.aria-invalid]="createFieldInvalid('password') ? 'true' : null"
-                [attr.aria-describedby]="
+              />
+              <small id="create-email-help"
+                >Será necessário confirmar este endereço. A recuperação por email ainda não está
+                disponível.</small
+              >
+              @if (createFieldInvalid('email')) {
+                <p class="m-0 text-xs/copy text-danger" id="create-email-error" role="alert">
+                  {{ createFieldError('email') }}
+                </p>
+              }
+            </div>
+            <div class="grid gap-1.5">
+              <label for="create-password">Palavra-passe inicial</label>
+              <gf-password-field [disabled]="busy()">
+                <input
+                  id="create-password"
+                  gfField
+                  type="password"
+                  formControlName="password"
+                  minlength="15"
+                  maxlength="512"
+                  required
+                  autocomplete="new-password"
+                  [attr.aria-invalid]="createFieldInvalid('password') ? 'true' : null"
+                  [attr.aria-describedby]="
                     createFieldInvalid('password') ? 'create-password-error' : null
                   "
-              />
-            </gf-password-field>
-            <small>Mínimo 15 e máximo 512 caracteres, com uma maiúscula e 3 números.</small>
-            @if (createFieldInvalid('password')) {
-            <p class="m-0 text-xs/copy text-danger" id="create-password-error" role="alert">
-              {{ createFieldError('password') }}
-            </p>
-            }
-          </div>
-          <div class="grid gap-1.5">
-            <label for="create-establishment">Gabinete inicial</label>
-            <select
-              id="create-establishment"
-              gfField
-              formControlName="establishmentId"
-              [attr.aria-invalid]="createFieldInvalid('establishmentId') ? 'true' : null"
-              [attr.aria-describedby]="
+                />
+              </gf-password-field>
+              <small>Mínimo 15 e máximo 512 caracteres, com uma maiúscula e 3 números.</small>
+              @if (createFieldInvalid('password')) {
+                <p class="m-0 text-xs/copy text-danger" id="create-password-error" role="alert">
+                  {{ createFieldError('password') }}
+                </p>
+              }
+            </div>
+            <div class="grid gap-1.5">
+              <label for="create-establishment">Gabinete inicial</label>
+              <select
+                id="create-establishment"
+                gfField
+                formControlName="establishmentId"
+                [attr.aria-invalid]="createFieldInvalid('establishmentId') ? 'true' : null"
+                [attr.aria-describedby]="
                   createFieldInvalid('establishmentId') ? 'create-establishment-error' : null
                 "
-            >
-              @for (est of establishments(); track est.id) { @if (est.active) {
-              <option [value]="est.id">{{ est.name }}</option>
-              } }
-            </select>
-            @if (createFieldInvalid('establishmentId')) {
-            <p class="m-0 text-xs/copy text-danger" id="create-establishment-error" role="alert">
-              {{ createFieldError('establishmentId') }}
-            </p>
-            }
-          </div>
-          <div class="grid gap-1.5">
-            <label for="create-role">Papel</label>
-            <select
-              id="create-role"
-              gfField
-              formControlName="role"
-              required
-              [attr.aria-invalid]="createFieldInvalid('role') ? 'true' : null"
-              [attr.aria-describedby]="
+              >
+                @for (est of establishments(); track est.id) {
+                  @if (est.active) {
+                    <option [value]="est.id">{{ est.name }}</option>
+                  }
+                }
+              </select>
+              @if (createFieldInvalid('establishmentId')) {
+                <p
+                  class="m-0 text-xs/copy text-danger"
+                  id="create-establishment-error"
+                  role="alert"
+                >
+                  {{ createFieldError('establishmentId') }}
+                </p>
+              }
+            </div>
+            <div class="grid gap-1.5">
+              <label for="create-role">Papel</label>
+              <select
+                id="create-role"
+                gfField
+                formControlName="role"
+                required
+                [attr.aria-invalid]="createFieldInvalid('role') ? 'true' : null"
+                [attr.aria-describedby]="
                   'create-role-help' + (createFieldInvalid('role') ? ' create-role-error' : '')
                 "
-            >
-              <option value="Practitioner">Funcionário</option>
-              <option value="Reception">Receção</option>
-              <option value="Admin">Responsável do gabinete</option>
-            </select>
-            <small id="create-role-help">
-              @if (createRoleChoice() === 'Practitioner') { Cria automaticamente um perfil de agenda
-              neste gabinete. } @else { Não cria perfil de agenda automaticamente. Se também atender
-              clientes, pode associar a agenda depois. }
-            </small>
-            @if (createFieldInvalid('role')) {
-            <p class="m-0 text-xs/copy text-danger" id="create-role-error" role="alert">
-              {{ createFieldError('role') }}
-            </p>
-            }
-          </div>
-          <div class="grid gap-1.5">
-            <label for="create-transfer-buffer"
-              >Tempo de deslocação entre gabinetes (minutos)</label
-            >
-            <input
-              id="create-transfer-buffer"
-              gfField
-              type="number"
-              formControlName="transferBufferMinutes"
-              min="0"
-              max="180"
-              required
-              [attr.aria-invalid]="createFieldInvalid('transferBufferMinutes') ? 'true' : null"
-              [attr.aria-describedby]="
+              >
+                <option value="Practitioner">Funcionário</option>
+                <option value="Reception">Receção</option>
+                <option value="Admin">Responsável do gabinete</option>
+              </select>
+              <small id="create-role-help">
+                @if (createRoleChoice() === 'Practitioner') {
+                  Cria automaticamente um perfil de agenda neste gabinete.
+                } @else {
+                  Não cria perfil de agenda automaticamente. Se também atender clientes, pode
+                  associar a agenda depois.
+                }
+              </small>
+              @if (createFieldInvalid('role')) {
+                <p class="m-0 text-xs/copy text-danger" id="create-role-error" role="alert">
+                  {{ createFieldError('role') }}
+                </p>
+              }
+            </div>
+            <div class="grid gap-1.5">
+              <label for="create-transfer-buffer"
+                >Tempo de deslocação entre gabinetes (minutos)</label
+              >
+              <input
+                id="create-transfer-buffer"
+                gfField
+                type="number"
+                formControlName="transferBufferMinutes"
+                min="0"
+                max="180"
+                required
+                [attr.aria-invalid]="createFieldInvalid('transferBufferMinutes') ? 'true' : null"
+                [attr.aria-describedby]="
                   createFieldInvalid('transferBufferMinutes')
                     ? 'create-transfer-buffer-error'
                     : null
                 "
-            />
-            @if (createFieldInvalid('transferBufferMinutes')) {
-            <p class="m-0 text-xs/copy text-danger" id="create-transfer-buffer-error" role="alert">
-              {{ createFieldError('transferBufferMinutes') }}
-            </p>
+              />
+              @if (createFieldInvalid('transferBufferMinutes')) {
+                <p
+                  class="m-0 text-xs/copy text-danger"
+                  id="create-transfer-buffer-error"
+                  role="alert"
+                >
+                  {{ createFieldError('transferBufferMinutes') }}
+                </p>
+              }
+            </div>
+            @if (createError()) {
+              <gf-alert #createAlert tone="danger" tabindex="-1">{{ createError() }}</gf-alert>
             }
-          </div>
-          @if (createError()) {
-          <gf-alert #createAlert tone="danger" tabindex="-1">{{ createError() }}</gf-alert>
-          }
-          <button gfButton variant="primary" type="submit" [disabled]="busy()">
-            {{ busy() ? 'A criar…' : 'Criar funcionário' }}
-          </button>
-        </fieldset>
-      </form>
-    </div>
-  </section>
-</div>
-<gf-team-member-panel
-  [member]="selected()"
-  [mode]="mode"
-  [establishments]="establishments()"
-  [establishmentsError]="establishmentsError()"
-  [establishmentsLoading]="establishmentsLoading()"
-  [defaultEstablishmentId]="defaultActiveEstablishmentId()"
-  [externalBusy]="memberBusy()"
-  [reloadMembers]="reloadMembersList"
-  (retryEstablishments)="retryEstablishments()"
-  (memberReplaced)="onMemberReplaced($event)"
-  (memberRefreshed)="onMemberRefreshed($event)"
-  (selectionCleared)="selected.set(null)"
-/>
+            <button gfButton variant="primary" type="submit" [disabled]="busy()">
+              {{ busy() ? 'A criar…' : 'Criar funcionário' }}
+            </button>
+          </fieldset>
+        </form>
+      </div>
+    </section>
+  </div>
+  <gf-team-member-panel
+    [member]="selected()"
+    [mode]="mode"
+    [establishments]="establishments()"
+    [establishmentsError]="establishmentsError()"
+    [establishmentsLoading]="establishmentsLoading()"
+    [defaultEstablishmentId]="defaultActiveEstablishmentId()"
+    [externalBusy]="memberBusy()"
+    [reloadMembers]="reloadMembersList"
+    (retryEstablishments)="retryEstablishments()"
+    (memberReplaced)="onMemberReplaced($event)"
+    (memberRefreshed)="onMemberRefreshed($event)"
+    (selectionCleared)="selected.set(null)"
+  />
 }
 <gf-unsaved-leave-dialog [departure]="departure" />

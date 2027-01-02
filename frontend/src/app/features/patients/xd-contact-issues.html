@@ -1,91 +1,96 @@
 @if (showSection()) {
-<section
-  gfCard
-  class="xd-issues-panel mb-4 p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
-  aria-label="Contactos por rever"
-  [attr.aria-busy]="loading() || busy()"
->
-  @if (issues().length) {
-  <details class="xd-issues">
-    <summary class="xd-issues-summary">
-      <gf-icon name="link" class="xd-issues-icon" />
-      <span class="xd-issues-title"
-        >Contactos do XD por rever
-        <span class="xd-issues-count">({{ issues().length }})</span></span
-      >
-      <gf-icon name="chevronDown" class="xd-issues-chevron" />
-    </summary>
-    <div class="xd-issues-body">
-      @for (issue of issues(); track issue.id) {
-      <div>
-        <p class="m-0">
-          <a [routerLink]="['/pacientes', issue.patientId]"
-            ><strong>{{ issue.patientName }}</strong></a
+  <section
+    gfCard
+    class="xd-issues-panel mb-4 p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+    aria-label="Contactos por rever"
+    [attr.aria-busy]="loading() || busy()"
+  >
+    @if (issues().length) {
+      <details class="xd-issues">
+        <summary class="xd-issues-summary">
+          <gf-icon name="link" class="xd-issues-icon" />
+          <span class="xd-issues-title"
+            >Contactos do XD por rever
+            <span class="xd-issues-count">({{ issues().length }})</span></span
           >
-          · {{ fieldName(issue) }}
-        </p>
-        <p class="text-xs/copy font-normal text-muted">{{ explanation(issue) }}</p>
-        <p class="m-0 wrap-anywhere">
-          Na ficha: <strong class="wrap-anywhere">{{ issue.appValue || 'vazio' }}</strong> · No XD:
-          <strong class="wrap-anywhere">{{ issue.xdValue || 'vazio' }}</strong>
-        </p>
-        @if (issue.xdValue) {
-        <p class="m-0 text-xs/copy font-normal wrap-anywhere text-muted">
-          «Substituir na ficha» altera {{ fieldName(issue).toLowerCase() }} de
-          <strong>{{ issue.appValue || 'vazio' }}</strong> para
-          <strong>{{ issue.xdValue }}</strong>.
-        </p>
-        }
-        <div
-          class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-        >
-          <button
-            gfButton
-            variant="secondary"
-            type="button"
-            [disabled]="busy() || loading()"
-            (click)="resolve(issue, false)"
-          >
-            {{ resolveLabel(issue, false) }}
-          </button>
-          <button
-            gfButton
-            variant="secondary"
-            type="button"
-            [disabled]="busy() || loading() || !issue.xdValue"
-            (click)="resolve(issue, true)"
-          >
-            {{ resolveLabel(issue, true) }}
-          </button>
+          <gf-icon name="chevronDown" class="xd-issues-chevron" />
+        </summary>
+        <div class="xd-issues-body">
+          @for (issue of issues(); track issue.id) {
+            <div>
+              <p class="m-0">
+                <a [routerLink]="['/pacientes', issue.patientId]"
+                  ><strong>{{ issue.patientName }}</strong></a
+                >
+                · {{ fieldName(issue) }}
+              </p>
+              <p class="text-xs/copy font-normal text-muted">{{ explanation(issue) }}</p>
+              <p class="m-0 wrap-anywhere">
+                Na ficha: <strong class="wrap-anywhere">{{ issue.appValue || 'vazio' }}</strong> ·
+                No XD:
+                <strong class="wrap-anywhere">{{ issue.xdValue || 'vazio' }}</strong>
+              </p>
+              @if (issue.xdValue) {
+                <p class="m-0 text-xs/copy font-normal wrap-anywhere text-muted">
+                  «Substituir na ficha» altera {{ fieldName(issue).toLowerCase() }} de
+                  <strong>{{ issue.appValue || 'vazio' }}</strong> para
+                  <strong>{{ issue.xdValue }}</strong
+                  >.
+                </p>
+              }
+              <div
+                class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+              >
+                <button
+                  gfButton
+                  variant="secondary"
+                  type="button"
+                  [disabled]="busy() || loading()"
+                  (click)="resolve(issue, false)"
+                >
+                  {{ resolveLabel(issue, false) }}
+                </button>
+                <button
+                  gfButton
+                  variant="secondary"
+                  type="button"
+                  [disabled]="busy() || loading() || !issue.xdValue"
+                  (click)="resolve(issue, true)"
+                >
+                  {{ resolveLabel(issue, true) }}
+                </button>
+              </div>
+            </div>
+          }
         </div>
-      </div>
+      </details>
+    }
+    @if (resolveError()) {
+      <p
+        class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+        role="alert"
+      >
+        {{ resolveError() }}
+      </p>
+    }
+    @if (loadError() || retryingLoad()) {
+      @if (loadError()) {
+        <p
+          class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+          role="alert"
+        >
+          {{ loadError() }}
+        </p>
       }
-    </div>
-  </details>
-  } @if (resolveError()) {
-  <p
-    class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
-    role="alert"
-  >
-    {{ resolveError() }}
-  </p>
-  } @if (loadError() || retryingLoad()) { @if (loadError()) {
-  <p
-    class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
-    role="alert"
-  >
-    {{ loadError() }}
-  </p>
-  }
-  <button
-    gfButton
-    variant="secondary"
-    type="button"
-    [disabled]="loading() || busy()"
-    (click)="retryLoad()"
-  >
-    {{ loading() ? 'A carregar…' : 'Tentar novamente' }}
-  </button>
-  }
-</section>
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="loading() || busy()"
+        (click)="retryLoad()"
+      >
+        {{ loading() ? 'A carregar…' : 'Tentar novamente' }}
+      </button>
+    }
+  </section>
 }

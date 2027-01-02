@@ -49,7 +49,7 @@ internal sealed class ReminderRecovery(
                 try
                 {
                     var planned = await RunOnceAsync(stoppingToken);
-                    if (planned > 0)
+                    if (planned > 0 && logger.IsEnabled(LogLevel.Information))
                     {
                         logger.LogInformation("Lembretes recuperados: {Count}.", planned);
                     }

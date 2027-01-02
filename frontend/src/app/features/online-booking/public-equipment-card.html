@@ -20,75 +20,84 @@
         {{ equipment().name }}
       </h3>
       @if (equipment().description) {
-      <p
-        class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-muted"
-        [textContent]="equipment().description"
-      ></p>
+        <p
+          class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-muted"
+          [textContent]="equipment().description"
+        ></p>
       }
     </div>
 
     @if (services().length) {
-    <div class="flex flex-wrap items-center gap-2">
-      @for (svc of services().slice(0, 3); track svc.id) { @if (bookingAvailable() &&
-      !isUnavailable()) {
-      <a
-        [routerLink]="['/marcar', slug()]"
-        [queryParams]="{ servico: svc.id }"
-        class="relative z-10 inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-subtle px-3.5 py-2 text-sm font-medium text-brand-700 no-underline hover:border-brand-200 hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+      <div class="flex flex-wrap items-center gap-2">
+        @for (svc of services().slice(0, 3); track svc.id) {
+          @if (bookingAvailable() && !isUnavailable()) {
+            <a
+              [routerLink]="['/marcar', slug()]"
+              [queryParams]="{ servico: svc.id }"
+              class="relative z-10 inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-subtle px-3.5 py-2 text-sm font-medium text-brand-700 no-underline hover:border-brand-200 hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+            >
+              <span class="min-w-0 wrap-anywhere"
+                >{{ svc.name }} · {{ svc.durationMinutes }} min</span
+              >
+              <gf-icon name="arrowRight" class="shrink-0" />
+            </a>
+          } @else {
+            <span
+              class="inline-flex min-h-9 items-center rounded-full bg-subtle px-3 py-1 text-sm wrap-anywhere text-muted"
+            >
+              {{ svc.name }} · {{ svc.durationMinutes }} min
+            </span>
+          }
+        }
+        @if (services().length > 3) {
+          <a
+            [href]="'/g/' + slug() + '#servicos'"
+            (click)="servicesJump.emit($event)"
+            class="relative z-10 inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-muted underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          >
+            +{{ countLabel(services().length - 3, 'serviço', 'serviços') }}
+          </a>
+        }
+      </div>
+    }
+    @if (showFooter()) {
+      <div
+        class="mt-auto flex flex-wrap items-center justify-end gap-3 border-t border-line/60 pt-4"
+        data-testid="equipment-estimate"
       >
-        <span class="min-w-0 wrap-anywhere">{{ svc.name }} · {{ svc.durationMinutes }} min</span>
-        <gf-icon name="arrowRight" class="shrink-0" />
-      </a>
-      } @else {
-      <span
-        class="inline-flex min-h-9 items-center rounded-full bg-subtle px-3 py-1 text-sm wrap-anywhere text-muted"
-      >
-        {{ svc.name }} · {{ svc.durationMinutes }} min
-      </span>
-      } } @if (services().length > 3) {
-      <a
-        [href]="'/g/' + slug() + '#servicos'"
-        (click)="servicesJump.emit($event)"
-        class="relative z-10 inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-muted underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-      >
-        +{{ countLabel(services().length - 3, 'serviço', 'serviços') }}
-      </a>
-      }
-    </div>
-    } @if (showFooter()) {
-    <div
-      class="mt-auto flex flex-wrap items-center justify-end gap-3 border-t border-line/60 pt-4"
-      data-testid="equipment-estimate"
-    >
-      @if (canBookOnline()) { @if (primaryServiceId(); as serviceId) {
-      <a
-        class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-brand-100 px-5 text-sm font-semibold text-brand-900 no-underline transition-colors after:absolute after:inset-0 hover:bg-brand-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:w-auto"
-        [routerLink]="['/marcar', slug()]"
-        [queryParams]="{ servico: serviceId }"
-        [attr.aria-label]="'Ver disponibilidade de ' + equipment().name"
-        >Ver disponibilidade</a
-      >
-      } } @else if (servicesHidden() && bookingAvailable() && !isUnavailable()) {
-      <a
-        class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-brand-100 px-5 text-sm font-semibold text-brand-900 no-underline transition-colors after:absolute after:inset-0 hover:bg-brand-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:w-auto"
-        [routerLink]="['/g', slug()]"
-        [attr.aria-label]="'Ver disponibilidade de ' + equipment().name"
-        >Ver disponibilidade</a
-      >
-      } @else if (isInStoreOnly() && phone(); as phoneText) { @if (telHref(); as href) {
-      <a
-        gfButton
-        variant="secondary"
-        class="min-h-11 w-full rounded-full! px-4 tabular-nums sm:w-auto"
-        [href]="href"
-      >
-        <gf-icon name="phone" />
-        <span>{{ phoneText }}</span>
-      </a>
-      } @else {
-      <span class="text-sm font-medium text-muted tabular-nums">{{ phoneText }}</span>
-      } }
-    </div>
+        @if (canBookOnline()) {
+          @if (primaryServiceId(); as serviceId) {
+            <a
+              class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-brand-100 px-5 text-sm font-semibold text-brand-900 no-underline transition-colors after:absolute after:inset-0 hover:bg-brand-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:w-auto"
+              [routerLink]="['/marcar', slug()]"
+              [queryParams]="{ servico: serviceId }"
+              [attr.aria-label]="'Ver disponibilidade de ' + equipment().name"
+              >Ver disponibilidade</a
+            >
+          }
+        } @else if (servicesHidden() && bookingAvailable() && !isUnavailable()) {
+          <a
+            class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-brand-100 px-5 text-sm font-semibold text-brand-900 no-underline transition-colors after:absolute after:inset-0 hover:bg-brand-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:w-auto"
+            [routerLink]="['/g', slug()]"
+            [attr.aria-label]="'Ver disponibilidade de ' + equipment().name"
+            >Ver disponibilidade</a
+          >
+        } @else if (isInStoreOnly() && phone(); as phoneText) {
+          @if (telHref(); as href) {
+            <a
+              gfButton
+              variant="secondary"
+              class="min-h-11 w-full rounded-full! px-4 tabular-nums sm:w-auto"
+              [href]="href"
+            >
+              <gf-icon name="phone" />
+              <span>{{ phoneText }}</span>
+            </a>
+          } @else {
+            <span class="text-sm font-medium text-muted tabular-nums">{{ phoneText }}</span>
+          }
+        }
+      </div>
     }
   </div>
 </article>

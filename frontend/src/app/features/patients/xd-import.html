@@ -7,43 +7,48 @@
       type="search"
       [formControl]="query"
       maxlength="100"
-      placeholder="Escreva pelo menos 2 caracteres" /></label
-  >@if (loading()) {
-  <p class="p-8.75 text-center text-sm text-muted" role="status">A pesquisar no XD…</p>
+      placeholder="Escreva pelo menos 2 caracteres"
+  /></label>
+  @if (loading()) {
+    <p class="p-8.75 text-center text-sm text-muted" role="status">A pesquisar no XD…</p>
   }
   <div class="mt-2.5 mb-4.5 max-h-45 overflow-auto rounded-lg border border-line empty:hidden">
     @for (customer of customers(); track customer.id) {
-    <button
-      type="button"
-      class="flex min-h-11 w-full justify-between gap-2.5 border-b border-line bg-surface p-3 text-left text-sm text-ink hover:bg-subtle aria-pressed:bg-subtle compact:block"
-      [attr.aria-pressed]="selected()?.id === customer.id"
-      (click)="selected.set(customer)"
-    >
-      <strong>{{ customer.name }}</strong
-      ><span class="text-xs text-muted compact:mt-1.5 compact:block"
-        >{{ customer.taxNumber || 'Sem NIF' }} · {{ customer.key }}</span
+      <button
+        type="button"
+        class="flex min-h-11 w-full justify-between gap-2.5 border-b border-line bg-surface p-3 text-left text-sm text-ink hover:bg-subtle aria-pressed:bg-subtle compact:block"
+        [attr.aria-pressed]="selected()?.id === customer.id"
+        (click)="selected.set(customer)"
       >
-    </button>
-    }@empty { @if (searched() && !loading() && !error()) {
-    <p class="m-0 p-3 text-xs/copy font-normal text-muted">Nenhum cliente encontrado.</p>
-    } }
+        <strong>{{ customer.name }}</strong
+        ><span class="text-xs text-muted compact:mt-1.5 compact:block"
+          >{{ customer.taxNumber || 'Sem NIF' }} · {{ customer.key }}</span
+        >
+      </button>
+    } @empty {
+      @if (searched() && !loading() && !error()) {
+        <p class="m-0 p-3 text-xs/copy font-normal text-muted">Nenhum cliente encontrado.</p>
+      }
+    }
   </div>
   @if (customers().length === 30) {
-  <p class="text-xs/copy font-normal text-muted">
-    São apresentados os primeiros 30 clientes. Refine a pesquisa.
-  </p>
-  }@if (selected(); as customer) {
-  <p class="text-xs/copy font-normal text-muted">
-    Vai criar a ficha de <strong>{{ customer.name }}</strong>, ligada ao cliente {{ customer.key }}.
-    Confirme que se trata da mesma pessoa.
-  </p>
-  }@if (error()) {
-  <p
-    class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
-    role="alert"
-  >
-    {{ error() }}
-  </p>
+    <p class="text-xs/copy font-normal text-muted">
+      São apresentados os primeiros 30 clientes. Refine a pesquisa.
+    </p>
+  }
+  @if (selected(); as customer) {
+    <p class="text-xs/copy font-normal text-muted">
+      Vai criar a ficha de <strong>{{ customer.name }}</strong
+      >, ligada ao cliente {{ customer.key }}. Confirme que se trata da mesma pessoa.
+    </p>
+  }
+  @if (error()) {
+    <p
+      class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+      role="alert"
+    >
+      {{ error() }}
+    </p>
   }
   <div
     class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
@@ -55,18 +60,18 @@
     </button>
   </div>
   @if (confirmDiscard()) {
-  <gf-dialog title="Descartar pesquisa?" [busy]="busy()" (closed)="confirmDiscard.set(false)">
-    <p class="m-0">A pesquisa e a seleção no XD ainda não foram guardadas e serão perdidas.</p>
-    <div
-      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
-      <button type="button" gfButton variant="secondary" (click)="confirmDiscard.set(false)">
-        Continuar a editar
-      </button>
-      <button type="button" gfButton variant="danger" (click)="discardAndClose()">
-        Descartar e fechar
-      </button>
-    </div>
-  </gf-dialog>
-  }</gf-dialog
->
+    <gf-dialog title="Descartar pesquisa?" [busy]="busy()" (closed)="confirmDiscard.set(false)">
+      <p class="m-0">A pesquisa e a seleção no XD ainda não foram guardadas e serão perdidas.</p>
+      <div
+        class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+      >
+        <button type="button" gfButton variant="secondary" (click)="confirmDiscard.set(false)">
+          Continuar a editar
+        </button>
+        <button type="button" gfButton variant="danger" (click)="discardAndClose()">
+          Descartar e fechar
+        </button>
+      </div>
+    </gf-dialog>
+  }
+</gf-dialog>

@@ -27,796 +27,874 @@
 </gf-page-header>
 
 @if (xdStatus() === 'unavailable') {
-<p id="xd-import-status" class="sales-note mb-4">Importação do XD indisponível nesta instalação.</p>
+  <p id="xd-import-status" class="sales-note mb-4">
+    Importação do XD indisponível nesta instalação.
+  </p>
 } @else if (xdStatus() === 'error' || xdStatus() === 'retrying') {
-<div class="mb-4 flex flex-wrap items-center gap-3">
-  <gf-alert id="xd-import-status" tone="danger" class="min-w-0 flex-1">
-    Não foi possível verificar a disponibilidade da importação do XD.
-  </gf-alert>
-  <button
-    gfButton
-    variant="secondary"
-    [disabled]="xdStatus() === 'retrying'"
-    (click)="loadXdStatus()"
-  >
-    {{ xdStatus() === 'retrying' ? 'A verificar…' : 'Verificar ligação ao XD' }}
-  </button>
-</div>
-} @if (notice()) {
-<gf-alert tone="success" class="mb-4">{{ notice() }}</gf-alert>
-} @if (error()) {
-<gf-load-error class="mb-4" [reference]="errorRef()" [busy]="loading()" (retry)="load()">
-  {{ error() }}
-</gf-load-error>
-} @if (initialLoading()) {
-<p class="sr-only" role="status">A carregar artigos.</p>
-<div aria-hidden="true">
-  <div
+  <div class="mb-4 flex flex-wrap items-center gap-3">
+    <gf-alert id="xd-import-status" tone="danger" class="min-w-0 flex-1">
+      Não foi possível verificar a disponibilidade da importação do XD.
+    </gf-alert>
+    <button
+      gfButton
+      variant="secondary"
+      [disabled]="xdStatus() === 'retrying'"
+      (click)="loadXdStatus()"
+    >
+      {{ xdStatus() === 'retrying' ? 'A verificar…' : 'Verificar ligação ao XD' }}
+    </button>
+  </div>
+}
+@if (notice()) {
+  <gf-alert tone="success" class="mb-4">{{ notice() }}</gf-alert>
+}
+@if (error()) {
+  <gf-load-error class="mb-4" [reference]="errorRef()" [busy]="loading()" (retry)="load()">
+    {{ error() }}
+  </gf-load-error>
+}
+@if (initialLoading()) {
+  <p class="sr-only" role="status">A carregar artigos.</p>
+  <div aria-hidden="true">
+    <div
+      gfCard
+      class="p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+    >
+      <gf-skeleton width="quarter" />
+      <gf-skeleton class="mt-4" width="three-quarters" />
+      <gf-skeleton class="mt-2" width="half" />
+    </div>
+    <div
+      gfCard
+      class="mt-6 p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+    >
+      <gf-skeleton width="quarter" />
+      <gf-skeleton class="mt-4" />
+      <gf-skeleton class="mt-2" />
+      <gf-skeleton class="mt-2" width="three-quarters" />
+    </div>
+  </div>
+} @else {
+  @if (refreshing()) {
+    <p class="sr-only" role="status">A atualizar artigos.</p>
+  }
+  <section
     gfCard
     class="p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+    aria-labelledby="families-heading"
+    [attr.aria-busy]="refreshing()"
   >
-    <gf-skeleton width="quarter" />
-    <gf-skeleton class="mt-4" width="three-quarters" />
-    <gf-skeleton class="mt-2" width="half" />
-  </div>
-  <div
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 id="families-heading">Famílias</h2>
+      <button
+        gfButton
+        type="button"
+        variant="secondary"
+        [attr.aria-expanded]="showFamilyForm()"
+        aria-controls="family-create-form"
+        (click)="showFamilyForm.set(!showFamilyForm())"
+      >
+        {{ showFamilyForm() ? 'Fechar formulário' : 'Nova família' }}
+      </button>
+    </div>
+    <div id="family-create-form">
+      @if (showFamilyForm()) {
+        <form
+          class="grid grid-cols-2 gap-4.5 compact:grid-cols-1"
+          (submit)="$event.preventDefault(); addFamily()"
+        >
+          <label>
+            Nome da família
+            <input
+              gfField
+              type="text"
+              maxlength="60"
+              name="familyName"
+              [ngModel]="familyName()"
+              (ngModelChange)="familyName.set($event)"
+            />
+          </label>
+          <label>
+            Dentro de
+            <select
+              gfField
+              name="familyParent"
+              [ngModel]="familyParent()"
+              (ngModelChange)="familyParent.set($event)"
+            >
+              <option value="">Nenhuma</option>
+              @for (family of activeFamilies(); track family.id) {
+                <option [value]="family.id">{{ family.label }}</option>
+              }
+            </select>
+          </label>
+          <button
+            type="submit"
+            gfButton
+            variant="secondary"
+            [disabled]="busy() || !familyName().trim()"
+            [attr.aria-busy]="addingFamily()"
+          >
+            {{ addingFamily() ? 'A adicionar…' : 'Adicionar família' }}
+          </button>
+        </form>
+      }
+    </div>
+    @if (!familyPages.total() && !error()) {
+      <gf-empty-state title="Ainda não há famílias" />
+    }
+    <ul class="sales-families">
+      @for (family of familyPages.items(); track family.id) {
+        <li>
+          <span>{{ family.label }}</span>
+          @if (family.fromXd) {
+            <small>Vem do XD</small>
+          } @else {
+            <button
+              type="button"
+              gfButton
+              variant="quiet"
+              [disabled]="busy()"
+              [attr.aria-label]="'Desativar a família ' + family.label"
+              (click)="requestDeactivateFamily(family)"
+            >
+              Desativar
+            </button>
+          }
+        </li>
+      }
+    </ul>
+    <gf-list-pages [list]="familyPages" label="Páginas de famílias" />
+  </section>
+
+  <details
+    gfCard
+    class="group mt-6 p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+    aria-labelledby="packs-heading"
+    [attr.aria-busy]="refreshing()"
+  >
+    <summary
+      class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden"
+    >
+      <h2 id="packs-heading" class="m-0 text-lg font-semibold text-ink">Packs de sessões</h2>
+      <gf-icon
+        name="chevron"
+        class="shrink-0 text-muted transition-transform duration-150 ease-out group-open:rotate-90"
+      />
+    </summary>
+    <div class="mt-4">
+      <p class="sales-note">
+        Um pack vende várias sessões de um artigo local; as sessões são descontadas ao liquidar a
+        marcação do cliente.
+      </p>
+      @if (packTemplatesFailed()) {
+        <gf-load-error [busy]="loading()" (retry)="load()">
+          Não foi possível carregar os packs de sessões.
+        </gf-load-error>
+      } @else {
+        @if (!packTemplates().length) {
+          @if (!error()) {
+            <gf-empty-state
+              title="Ainda não há packs de sessões"
+              description="Configure um pack sobre um artigo local para o vender no POS."
+            />
+          }
+        } @else {
+          <div class="overflow-x-auto">
+            <table gfTable class="table-cards">
+              <caption class="sr-only">
+                Packs de sessões configurados
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Pack</th>
+                  <th scope="col">Sessões</th>
+                  <th scope="col">Serviço</th>
+                  <th scope="col">Validade</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col"><span class="sr-only">Ações</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (template of packTemplates(); track template.id) {
+                  <tr>
+                    <td data-label="Pack">{{ template.articleName }}</td>
+                    <td data-label="Sessões" class="tabular-nums">
+                      {{ countLabel(template.sessionCount, 'sessão', 'sessões') }}
+                    </td>
+                    <td data-label="Serviço">{{ packServiceName(template) }}</td>
+                    <td data-label="Validade" class="tabular-nums">
+                      {{ template.validityDays ? template.validityDays + ' dias' : 'Sem validade' }}
+                    </td>
+                    <td data-label="Estado">{{ template.active ? 'Ativo' : 'Inativo' }}</td>
+                    <td class="article-actions" data-label="Ações">
+                      <div class="flex flex-wrap gap-x-4 md:justify-end">
+                        <button
+                          type="button"
+                          gfButton
+                          variant="quiet"
+                          (click)="openPackForm(template)"
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          gfButton
+                          variant="quiet"
+                          [disabled]="busy()"
+                          [attr.aria-busy]="!template.active && activatingPackId() === template.id"
+                          (click)="
+                            template.active
+                              ? requestDeactivatePack(template)
+                              : setPackActive(template, true)
+                          "
+                        >
+                          {{
+                            template.active
+                              ? 'Desativar'
+                              : activatingPackId() === template.id
+                                ? 'A
+                  ativar…'
+                                : 'Ativar'
+                          }}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+        <div
+          class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+        >
+          <button type="button" gfButton variant="secondary" (click)="openPackForm(null)">
+            <gf-icon name="plus" /> Novo pack
+          </button>
+        </div>
+      }
+    </div>
+  </details>
+
+  <section
     gfCard
     class="mt-6 p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+    aria-labelledby="articles-heading"
+    [attr.aria-busy]="refreshing()"
   >
-    <gf-skeleton width="quarter" />
-    <gf-skeleton class="mt-4" />
-    <gf-skeleton class="mt-2" />
-    <gf-skeleton class="mt-2" width="three-quarters" />
-  </div>
-</div>
-} @else { @if (refreshing()) {
-<p class="sr-only" role="status">A atualizar artigos.</p>
-}
-<section
-  gfCard
-  class="p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
-  aria-labelledby="families-heading"
-  [attr.aria-busy]="refreshing()"
->
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <h2 id="families-heading">Famílias</h2>
-    <button
-      gfButton
-      type="button"
-      variant="secondary"
-      [attr.aria-expanded]="showFamilyForm()"
-      aria-controls="family-create-form"
-      (click)="showFamilyForm.set(!showFamilyForm())"
-    >
-      {{ showFamilyForm() ? 'Fechar formulário' : 'Nova família' }}
-    </button>
-  </div>
-  <div id="family-create-form">
-    @if (showFamilyForm()) {
-    <form
-      class="grid grid-cols-2 gap-4.5 compact:grid-cols-1"
-      (submit)="$event.preventDefault(); addFamily()"
-    >
-      <label>
-        Nome da família
+    <h2 id="articles-heading">Artigos</h2>
+    @if (!articles().length) {
+      @if (!error()) {
+        <gf-empty-state
+          title="Ainda não há artigos"
+          description="Crie um artigo novo ou importe-os do XD."
+        />
+      }
+    } @else {
+      <label class="sales-search">
+        Procurar artigo
         <input
           gfField
-          type="text"
-          maxlength="60"
-          name="familyName"
-          [ngModel]="familyName()"
-          (ngModelChange)="familyName.set($event)"
+          type="search"
+          name="articleSearch"
+          autocomplete="off"
+          placeholder="Nome ou código"
+          [ngModel]="articleSearch()"
+          (ngModelChange)="articleSearch.set($event)"
         />
       </label>
-      <label>
-        Dentro de
-        <select
-          gfField
-          name="familyParent"
-          [ngModel]="familyParent()"
-          (ngModelChange)="familyParent.set($event)"
-        >
-          <option value="">Nenhuma</option>
-          @for (family of activeFamilies(); track family.id) {
-          <option [value]="family.id">{{ family.label }}</option>
-          }
-        </select>
-      </label>
-      <button
-        type="submit"
-        gfButton
-        variant="secondary"
-        [disabled]="busy() || !familyName().trim()"
-        [attr.aria-busy]="addingFamily()"
-      >
-        {{ addingFamily() ? 'A adicionar…' : 'Adicionar família' }}
-      </button>
-    </form>
-    }
-  </div>
-  @if (!familyPages.total() && !error()) {
-  <gf-empty-state title="Ainda não há famílias" />
-  }
-  <ul class="sales-families">
-    @for (family of familyPages.items(); track family.id) {
-    <li>
-      <span>{{ family.label }}</span>
-      @if (family.fromXd) {
-      <small>Vem do XD</small>
+      @if (!articlePages.total()) {
+        <gf-empty-state
+          title="Nenhum artigo encontrado"
+          description="Experimente outro nome ou código."
+        />
       } @else {
-      <button
-        type="button"
-        gfButton
-        variant="quiet"
-        [disabled]="busy()"
-        [attr.aria-label]="'Desativar a família ' + family.label"
-        (click)="requestDeactivateFamily(family)"
-      >
-        Desativar
-      </button>
-      }
-    </li>
-    }
-  </ul>
-  <gf-list-pages [list]="familyPages" label="Páginas de famílias" />
-</section>
-
-<details
-  gfCard
-  class="group mt-6 p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
-  aria-labelledby="packs-heading"
-  [attr.aria-busy]="refreshing()"
->
-  <summary
-    class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden"
-  >
-    <h2 id="packs-heading" class="m-0 text-lg font-semibold text-ink">Packs de sessões</h2>
-    <gf-icon
-      name="chevron"
-      class="shrink-0 text-muted transition-transform duration-150 ease-out group-open:rotate-90"
-    />
-  </summary>
-  <div class="mt-4">
-    <p class="sales-note">
-      Um pack vende várias sessões de um artigo local; as sessões são descontadas ao liquidar a
-      marcação do cliente.
-    </p>
-    @if (packTemplatesFailed()) {
-    <gf-load-error [busy]="loading()" (retry)="load()">
-      Não foi possível carregar os packs de sessões.
-    </gf-load-error>
-    } @else { @if (!packTemplates().length) { @if (!error()) {
-    <gf-empty-state
-      title="Ainda não há packs de sessões"
-      description="Configure um pack sobre um artigo local para o vender no POS."
-    />
-    } } @else {
-    <div class="overflow-x-auto">
-      <table gfTable class="table-cards">
-        <caption class="sr-only">
-          Packs de sessões configurados
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">Pack</th>
-            <th scope="col">Sessões</th>
-            <th scope="col">Serviço</th>
-            <th scope="col">Validade</th>
-            <th scope="col">Estado</th>
-            <th scope="col"><span class="sr-only">Ações</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (template of packTemplates(); track template.id) {
-          <tr>
-            <td data-label="Pack">{{ template.articleName }}</td>
-            <td data-label="Sessões" class="tabular-nums">
-              {{ countLabel(template.sessionCount, 'sessão', 'sessões') }}
-            </td>
-            <td data-label="Serviço">{{ packServiceName(template) }}</td>
-            <td data-label="Validade" class="tabular-nums">
-              {{ template.validityDays ? template.validityDays + ' dias' : 'Sem validade' }}
-            </td>
-            <td data-label="Estado">{{ template.active ? 'Ativo' : 'Inativo' }}</td>
-            <td class="article-actions" data-label="Ações">
-              <div class="flex flex-wrap gap-x-4 md:justify-end">
-                <button type="button" gfButton variant="quiet" (click)="openPackForm(template)">
-                  Editar
-                </button>
-                <button
-                  type="button"
-                  gfButton
-                  variant="quiet"
-                  [disabled]="busy()"
-                  [attr.aria-busy]="!template.active && activatingPackId() === template.id"
-                  (click)="
-                template.active ? requestDeactivatePack(template) : setPackActive(template, true)
-              "
-                >
-                  {{ template.active ? 'Desativar' : activatingPackId() === template.id ? 'A
-                  ativar…' : 'Ativar' }}
-                </button>
-              </div>
-            </td>
-          </tr>
-          }
-        </tbody>
-      </table>
-    </div>
-    }
-    <div
-      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
-      <button type="button" gfButton variant="secondary" (click)="openPackForm(null)">
-        <gf-icon name="plus" /> Novo pack
-      </button>
-    </div>
-    }
-  </div>
-</details>
-
-<section
-  gfCard
-  class="mt-6 p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
-  aria-labelledby="articles-heading"
-  [attr.aria-busy]="refreshing()"
->
-  <h2 id="articles-heading">Artigos</h2>
-  @if (!articles().length) { @if (!error()) {
-  <gf-empty-state
-    title="Ainda não há artigos"
-    description="Crie um artigo novo ou importe-os do XD."
-  />
-  } } @else {
-  <label class="sales-search">
-    Procurar artigo
-    <input
-      gfField
-      type="search"
-      name="articleSearch"
-      autocomplete="off"
-      placeholder="Nome ou código"
-      [ngModel]="articleSearch()"
-      (ngModelChange)="articleSearch.set($event)"
-    />
-  </label>
-  @if (!articlePages.total()) {
-  <gf-empty-state
-    title="Nenhum artigo encontrado"
-    description="Experimente outro nome ou código."
-  />
-  } @else {
-  <div class="overflow-x-auto">
-    <table class="report-table table-cards">
-      <thead>
-        <tr>
-          <th scope="col">Artigo</th>
-          <th scope="col">Família</th>
-          <th scope="col">Preço</th>
-          <th scope="col">IVA</th>
-          <th scope="col">Estado</th>
-          <th scope="col"><span class="sr-only">Ações</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (article of articlePages.items(); track article.id) {
-        <tr>
-          <td data-label="Artigo">
-            <span
-              >{{ article.name }} @if (article.fromXd) {
-              <small class="text-muted">(XD)</small>
-              }</span
-            >
-          </td>
-          <td data-label="Família">{{ familyLabel(article.familyId) }}</td>
-          <td data-label="Preço">{{ euros(article.price) }}</td>
-          <td data-label="IVA">{{ article.taxRate }} %</td>
-          <td data-label="Estado">
-            {{ article.sellable ? 'À venda' : !article.active ? 'Inativo' : article.price > 0 ?
-            'Descontinuado no XD' : 'Sem preço' }}
-          </td>
-          <td class="article-actions" data-label="Ações">
-            <div class="flex flex-wrap gap-x-4 md:justify-end">
-              @if (!article.fromXd) {
-              <button type="button" gfButton variant="quiet" (click)="openForm(article)">
-                Editar
-              </button>
+        <div class="overflow-x-auto">
+          <table class="report-table table-cards">
+            <thead>
+              <tr>
+                <th scope="col">Artigo</th>
+                <th scope="col">Família</th>
+                <th scope="col">Preço</th>
+                <th scope="col">IVA</th>
+                <th scope="col">Estado</th>
+                <th scope="col"><span class="sr-only">Ações</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (article of articlePages.items(); track article.id) {
+                <tr>
+                  <td data-label="Artigo">
+                    <span
+                      >{{ article.name }}
+                      @if (article.fromXd) {
+                        <small class="text-muted">(XD)</small>
+                      }
+                    </span>
+                  </td>
+                  <td data-label="Família">{{ familyLabel(article.familyId) }}</td>
+                  <td data-label="Preço">{{ euros(article.price) }}</td>
+                  <td data-label="IVA">{{ article.taxRate }} %</td>
+                  <td data-label="Estado">
+                    {{
+                      article.sellable
+                        ? 'À venda'
+                        : !article.active
+                          ? 'Inativo'
+                          : article.price > 0
+                            ? 'Descontinuado no XD'
+                            : 'Sem preço'
+                    }}
+                  </td>
+                  <td class="article-actions" data-label="Ações">
+                    <div class="flex flex-wrap gap-x-4 md:justify-end">
+                      @if (!article.fromXd) {
+                        <button type="button" gfButton variant="quiet" (click)="openForm(article)">
+                          Editar
+                        </button>
+                      }
+                      <button
+                        type="button"
+                        gfButton
+                        variant="quiet"
+                        [disabled]="busy()"
+                        [attr.aria-busy]="!article.active && activatingArticleId() === article.id"
+                        (click)="
+                          article.active
+                            ? requestDeactivateArticle(article)
+                            : setActive(article, true)
+                        "
+                      >
+                        {{
+                          article.active
+                            ? 'Desativar'
+                            : activatingArticleId() === article.id
+                              ? 'A ativar…'
+                              : 'Ativar'
+                        }}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
               }
-              <button
-                type="button"
-                gfButton
-                variant="quiet"
-                [disabled]="busy()"
-                [attr.aria-busy]="!article.active && activatingArticleId() === article.id"
-                (click)="article.active ? requestDeactivateArticle(article) : setActive(article, true)"
-              >
-                {{ article.active ? 'Desativar' : activatingArticleId() === article.id ? 'A ativar…'
-                : 'Ativar' }}
-              </button>
-            </div>
-          </td>
-        </tr>
-        }
-      </tbody>
-    </table>
-  </div>
-  }
-  <gf-list-pages [list]="articlePages" label="Páginas de artigos" />
-  }
-</section>
-} @if (formOpen()) {
-<gf-dialog
-  [title]="editing() ? 'Editar artigo' : 'Novo artigo'"
-  [busy]="busy()"
-  (closed)="requestCloseArticleForm()"
->
-  <form
-    [formGroup]="form"
-    novalidate
-    (ngSubmit)="save()"
-    [attr.aria-describedby]="formError() ? 'article-form-error' : null"
-  >
-    <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
-      <label>
-        Nome
-        <input
-          gfField
-          type="text"
-          formControlName="name"
-          maxlength="200"
-          required
-          [attr.aria-invalid]="form.controls.name.touched && form.controls.name.invalid ? 'true' : null"
-          [attr.aria-describedby]="
-            form.controls.name.touched && form.controls.name.invalid ? 'article-name-error' : null
-          "
-        />
-        @if (form.controls.name.touched && form.controls.name.invalid) {
-        <p id="article-name-error" class="m-0 text-xs/copy text-danger" role="alert">
-          Indique o nome do artigo.
-        </p>
-        }
-      </label>
-      <label>
-        Código (opcional)
-        <input
-          gfField
-          type="text"
-          formControlName="code"
-          maxlength="25"
-          [attr.aria-invalid]="form.controls.code.touched && form.controls.code.invalid ? 'true' : null"
-          [attr.aria-describedby]="
-            form.controls.code.touched && form.controls.code.invalid ? 'article-code-error' : null
-          "
-        />
-        @if (form.controls.code.touched && form.controls.code.invalid) {
-        <p id="article-code-error" class="m-0 text-xs/copy text-danger" role="alert">
-          O código não pode exceder 25 caracteres.
-        </p>
-        }
-      </label>
-      <label>
-        Preço com IVA (€)
-        <input
-          gfField
-          type="number"
-          step="0.01"
-          min="0"
-          formControlName="price"
-          required
-          [attr.aria-invalid]="
-            form.controls.price.touched && form.controls.price.invalid ? 'true' : null
-          "
-          [attr.aria-describedby]="
-            form.controls.price.touched && form.controls.price.invalid
-              ? 'article-price-error'
-              : null
-          "
-        />
-        @if (form.controls.price.touched && form.controls.price.invalid) {
-        <p id="article-price-error" class="m-0 text-xs/copy text-danger" role="alert">
-          Indique um preço válido (0 € ou superior).
-        </p>
-        }
-      </label>
-      <label>
-        Taxa de IVA (%)
-        <input
-          gfField
-          type="number"
-          step="0.01"
-          min="0"
-          max="100"
-          formControlName="taxRate"
-          required
-          [attr.aria-invalid]="
-            form.controls.taxRate.touched && form.controls.taxRate.invalid ? 'true' : null
-          "
-          [attr.aria-describedby]="
-            form.controls.taxRate.touched && form.controls.taxRate.invalid
-              ? 'article-tax-error'
-              : null
-          "
-        />
-        @if (form.controls.taxRate.touched && form.controls.taxRate.invalid) {
-        <p id="article-tax-error" class="m-0 text-xs/copy text-danger" role="alert">
-          Indique uma taxa de IVA entre 0 e 100 %.
-        </p>
-        }
-      </label>
-      <label>
-        Tipo
-        <select gfField formControlName="kind">
-          <option value="Product">Produto</option>
-          <option value="Service">Serviço</option>
-        </select>
-      </label>
-      <label>
-        Família
-        <select gfField formControlName="familyId">
-          <option value="">Sem família</option>
-          @for (family of activeFamilies(); track family.id) {
-          <option [value]="family.id">{{ family.label }}</option>
-          }
-        </select>
-      </label>
-    </div>
-    <p class="sales-note">Com preço 0, o artigo fica guardado mas não aparece na venda.</p>
-    @if (formError()) {
-    <gf-alert id="article-form-error" tone="danger">
-      Não foi possível guardar o artigo. {{ formError() }}
-      <gf-error-reference [reference]="formErrorRef()" />
-    </gf-alert>
-    } @if (articleConflict() === 'confirm' && editing(); as latest) {
-    <gf-alert tone="warning">
-      O artigo foi alterado entretanto. Confira os valores atuais antes de reaplicar o seu rascunho.
-      <dl class="mt-2 grid grid-cols-2 gap-1">
-        <dt>Nome</dt>
-        <dd class="wrap-anywhere">{{ latest.name }}</dd>
-        <dt>Código</dt>
-        <dd class="wrap-anywhere">{{ latest.code || '—' }}</dd>
-        <dt>Preço</dt>
-        <dd class="tabular-nums">{{ euros(latest.price) }}</dd>
-        <dt>IVA</dt>
-        <dd class="tabular-nums">{{ latest.taxRate }} %</dd>
-        <dt>Tipo</dt>
-        <dd>{{ latest.kind === 'Service' ? 'Serviço' : 'Produto' }}</dd>
-        <dt>Família</dt>
-        <dd>{{ familyLabel(latest.familyId) }}</dd>
-        <dt>Estado</dt>
-        <dd>{{ latest.active ? 'Ativo' : 'Inativo' }}</dd>
-      </dl>
-    </gf-alert>
-    }
-    <div
-      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
-      <button
-        type="button"
-        gfButton
-        variant="secondary"
-        [disabled]="busy()"
-        (click)="requestCloseArticleForm()"
-      >
-        Cancelar
-      </button>
-      @switch (articleConflict()) { @case ('reload') {
-      <button
-        type="button"
-        gfButton
-        variant="secondary"
-        [disabled]="busy()"
-        (click)="retryArticleConflict()"
-      >
-        Atualizar artigo
-      </button>
-      } @case ('confirm') {
-      <button type="button" gfButton variant="primary" [disabled]="busy()" (click)="save(true)">
-        {{ busy() ? 'A guardar…' : 'Confirmar e guardar rascunho' }}
-      </button>
-      } @default {
-      <button type="submit" gfButton variant="primary" [disabled]="busy()">
-        {{ busy() ? 'A guardar…' : 'Guardar' }}
-      </button>
-      } }
-    </div>
-  </form>
-  @if (confirmArticleDiscard()) {
-  <gf-dialog title="Descartar artigo?" [busy]="busy()" (closed)="confirmArticleDiscard.set(false)">
-    <p class="m-0">As alterações do artigo ainda não foram guardadas e serão perdidas.</p>
-    <div
-      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
-      <button
-        gfButton
-        variant="secondary"
-        type="button"
-        [disabled]="busy()"
-        (click)="confirmArticleDiscard.set(false)"
-      >
-        Continuar a editar
-      </button>
-      <button
-        gfButton
-        variant="danger"
-        type="button"
-        [disabled]="busy()"
-        (click)="discardArticleForm()"
-      >
-        Descartar e fechar
-      </button>
-    </div>
-  </gf-dialog>
-  }
-</gf-dialog>
-} @if (packFormOpen()) {
-<gf-dialog
-  [title]="packEditing() ? 'Editar pack de sessões' : 'Novo pack de sessões'"
-  [busy]="busy()"
-  (closed)="requestClosePackForm()"
->
-  <form
-    [formGroup]="packForm"
-    novalidate
-    (ngSubmit)="savePack()"
-    [attr.aria-describedby]="packFormError() ? 'pack-form-error' : null"
-  >
-    <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
-      @if (packEditing(); as editing) {
-      <p class="sales-note col-span-full">Artigo: {{ editing.articleName }}</p>
-      } @else {
-      <label class="col-span-full">
-        Artigo local
-        <select
-          gfField
-          formControlName="articleId"
-          required
-          [attr.aria-invalid]="
-            packForm.controls.articleId.touched && packForm.controls.articleId.invalid
-              ? 'true'
-              : null
-          "
-          [attr.aria-describedby]="
-            packForm.controls.articleId.touched && packForm.controls.articleId.invalid
-              ? 'pack-article-error'
-              : null
-          "
-        >
-          <option value="" disabled>Escolher artigo…</option>
-          @for (article of packArticleOptions(); track article.id) {
-          <option [value]="article.id">{{ article.name }}</option>
-          }
-        </select>
-        @if (packForm.controls.articleId.touched && packForm.controls.articleId.invalid) {
-        <p id="pack-article-error" class="m-0 text-xs/copy text-danger" role="alert">
-          Escolha um artigo local.
-        </p>
-        }
-      </label>
+            </tbody>
+          </table>
+        </div>
       }
-      <label>
-        Sessões
-        <input
-          gfField
-          type="number"
-          step="1"
-          min="1"
-          max="200"
-          formControlName="sessionCount"
-          required
-          [attr.aria-invalid]="
-            packForm.controls.sessionCount.touched && packForm.controls.sessionCount.invalid
-              ? 'true'
-              : null
-          "
-          [attr.aria-describedby]="
-            packForm.controls.sessionCount.touched && packForm.controls.sessionCount.invalid
-              ? 'pack-sessions-error'
-              : null
-          "
-        />
-        @if (packForm.controls.sessionCount.touched && packForm.controls.sessionCount.invalid) {
-        <p id="pack-sessions-error" class="m-0 text-xs/copy text-danger" role="alert">
-          Indique um número inteiro de sessões entre 1 e 200.
-        </p>
-        }
-      </label>
-      <label>
-        Serviço
-        <select
-          gfField
-          formControlName="serviceId"
-          required
-          [attr.aria-invalid]="
-            packForm.controls.serviceId.touched && packForm.controls.serviceId.invalid
-              ? 'true'
-              : null
-          "
-          [attr.aria-describedby]="
-            packForm.controls.serviceId.touched && packForm.controls.serviceId.invalid
-              ? 'pack-service-error'
-              : servicesStatus() === 'error'
-                ? 'pack-services-load-error'
-                : null
-          "
-        >
-          <option value="" disabled>
-            {{ servicesStatus() === 'loading' ? 'A carregar serviços…' : 'Escolher serviço…' }}
-          </option>
-          @if (missingEditedServiceOption(); as missing) {
-          <option [value]="missing.id">{{ missing.name }}</option>
-          } @for (service of packServiceOptions(); track service.id) {
-          <option [value]="service.id">{{ service.name }}</option>
-          }
-          <option [value]="anyServiceValue">Qualquer serviço</option>
-        </select>
-        @if (packForm.controls.serviceId.touched && packForm.controls.serviceId.invalid) {
-        <p id="pack-service-error" class="m-0 text-xs/copy text-danger" role="alert">
-          Escolha um serviço ou selecione «Qualquer serviço».
-        </p>
-        } @if (servicesStatus() === 'error') {
-        <gf-load-error
-          id="pack-services-load-error"
-          class="mt-2"
-          [reference]="servicesErrorRef()"
-          (retry)="reloadServices()"
-        >
-          Não foi possível carregar os serviços. {{ servicesError() }}
-        </gf-load-error>
-        }
-      </label>
-      <label>
-        Validade em dias (opcional)
-        <input
-          gfField
-          type="number"
-          step="1"
-          min="1"
-          max="3650"
-          formControlName="validityDays"
-          [attr.aria-invalid]="
-            packForm.controls.validityDays.touched && packForm.controls.validityDays.invalid
-              ? 'true'
-              : null
-          "
-          [attr.aria-describedby]="
-            packForm.controls.validityDays.touched && packForm.controls.validityDays.invalid
-              ? 'pack-validity-error'
-              : null
-          "
-        />
-        @if (packForm.controls.validityDays.touched && packForm.controls.validityDays.invalid) {
-        <p id="pack-validity-error" class="m-0 text-xs/copy text-danger" role="alert">
-          Indique um número inteiro de dias entre 1 e 3650.
-        </p>
-        }
-      </label>
-      @if (packEditing()) {
-      <label class="flex items-center gap-2">
-        <input type="checkbox" formControlName="active" class="size-5 accent-brand-700" /> Pack
-        ativo
-      </label>
-      }
-    </div>
-    <p class="sales-note">
-      Só artigos locais podem ser packs; os artigos do XD continuam a ser faturados no XD.
-    </p>
-    @if (packFormError()) {
-    <gf-alert id="pack-form-error" tone="danger">
-      Não foi possível guardar o pack. {{ packFormError() }}
-      <gf-error-reference [reference]="packFormErrorRef()" />
-    </gf-alert>
+      <gf-list-pages [list]="articlePages" label="Páginas de artigos" />
     }
-    <div
-      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-    >
-      <button
-        type="button"
-        gfButton
-        variant="secondary"
-        [disabled]="busy()"
-        (click)="requestClosePackForm()"
-      >
-        Cancelar
-      </button>
-      <button type="submit" gfButton variant="primary" [disabled]="busy()">
-        {{ busy() ? 'A guardar…' : 'Guardar' }}
-      </button>
-    </div>
-  </form>
-  @if (confirmPackDiscard()) {
+  </section>
+}
+@if (formOpen()) {
   <gf-dialog
-    title="Descartar pack de sessões?"
+    [title]="editing() ? 'Editar artigo' : 'Novo artigo'"
     [busy]="busy()"
-    (closed)="confirmPackDiscard.set(false)"
+    (closed)="requestCloseArticleForm()"
   >
-    <p class="m-0">As alterações do pack ainda não foram guardadas e serão perdidas.</p>
+    <form
+      [formGroup]="form"
+      novalidate
+      (ngSubmit)="save()"
+      [attr.aria-describedby]="formError() ? 'article-form-error' : null"
+    >
+      <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
+        <label>
+          Nome
+          <input
+            gfField
+            type="text"
+            formControlName="name"
+            maxlength="200"
+            required
+            [attr.aria-invalid]="
+              form.controls.name.touched && form.controls.name.invalid ? 'true' : null
+            "
+            [attr.aria-describedby]="
+              form.controls.name.touched && form.controls.name.invalid ? 'article-name-error' : null
+            "
+          />
+          @if (form.controls.name.touched && form.controls.name.invalid) {
+            <p id="article-name-error" class="m-0 text-xs/copy text-danger" role="alert">
+              Indique o nome do artigo.
+            </p>
+          }
+        </label>
+        <label>
+          Código (opcional)
+          <input
+            gfField
+            type="text"
+            formControlName="code"
+            maxlength="25"
+            [attr.aria-invalid]="
+              form.controls.code.touched && form.controls.code.invalid ? 'true' : null
+            "
+            [attr.aria-describedby]="
+              form.controls.code.touched && form.controls.code.invalid ? 'article-code-error' : null
+            "
+          />
+          @if (form.controls.code.touched && form.controls.code.invalid) {
+            <p id="article-code-error" class="m-0 text-xs/copy text-danger" role="alert">
+              O código não pode exceder 25 caracteres.
+            </p>
+          }
+        </label>
+        <label>
+          Preço com IVA (€)
+          <input
+            gfField
+            type="number"
+            step="0.01"
+            min="0"
+            formControlName="price"
+            required
+            [attr.aria-invalid]="
+              form.controls.price.touched && form.controls.price.invalid ? 'true' : null
+            "
+            [attr.aria-describedby]="
+              form.controls.price.touched && form.controls.price.invalid
+                ? 'article-price-error'
+                : null
+            "
+          />
+          @if (form.controls.price.touched && form.controls.price.invalid) {
+            <p id="article-price-error" class="m-0 text-xs/copy text-danger" role="alert">
+              Indique um preço válido (0 € ou superior).
+            </p>
+          }
+        </label>
+        <label>
+          Taxa de IVA (%)
+          <input
+            gfField
+            type="number"
+            step="0.01"
+            min="0"
+            max="100"
+            formControlName="taxRate"
+            required
+            [attr.aria-invalid]="
+              form.controls.taxRate.touched && form.controls.taxRate.invalid ? 'true' : null
+            "
+            [attr.aria-describedby]="
+              form.controls.taxRate.touched && form.controls.taxRate.invalid
+                ? 'article-tax-error'
+                : null
+            "
+          />
+          @if (form.controls.taxRate.touched && form.controls.taxRate.invalid) {
+            <p id="article-tax-error" class="m-0 text-xs/copy text-danger" role="alert">
+              Indique uma taxa de IVA entre 0 e 100 %.
+            </p>
+          }
+        </label>
+        <label>
+          Tipo
+          <select gfField formControlName="kind">
+            <option value="Product">Produto</option>
+            <option value="Service">Serviço</option>
+          </select>
+        </label>
+        <label>
+          Família
+          <select gfField formControlName="familyId">
+            <option value="">Sem família</option>
+            @for (family of activeFamilies(); track family.id) {
+              <option [value]="family.id">{{ family.label }}</option>
+            }
+          </select>
+        </label>
+      </div>
+      <p class="sales-note">Com preço 0, o artigo fica guardado mas não aparece na venda.</p>
+      @if (formError()) {
+        <gf-alert id="article-form-error" tone="danger">
+          Não foi possível guardar o artigo. {{ formError() }}
+          <gf-error-reference [reference]="formErrorRef()" />
+        </gf-alert>
+      }
+      @if (articleConflict() === 'confirm' && editing(); as latest) {
+        <gf-alert tone="warning">
+          O artigo foi alterado entretanto. Confira os valores atuais antes de reaplicar o seu
+          rascunho.
+          <dl class="mt-2 grid grid-cols-2 gap-1">
+            <dt>Nome</dt>
+            <dd class="wrap-anywhere">{{ latest.name }}</dd>
+            <dt>Código</dt>
+            <dd class="wrap-anywhere">{{ latest.code || '—' }}</dd>
+            <dt>Preço</dt>
+            <dd class="tabular-nums">{{ euros(latest.price) }}</dd>
+            <dt>IVA</dt>
+            <dd class="tabular-nums">{{ latest.taxRate }} %</dd>
+            <dt>Tipo</dt>
+            <dd>{{ latest.kind === 'Service' ? 'Serviço' : 'Produto' }}</dd>
+            <dt>Família</dt>
+            <dd>{{ familyLabel(latest.familyId) }}</dd>
+            <dt>Estado</dt>
+            <dd>{{ latest.active ? 'Ativo' : 'Inativo' }}</dd>
+          </dl>
+        </gf-alert>
+      }
+      <div
+        class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+      >
+        <button
+          type="button"
+          gfButton
+          variant="secondary"
+          [disabled]="busy()"
+          (click)="requestCloseArticleForm()"
+        >
+          Cancelar
+        </button>
+        @switch (articleConflict()) {
+          @case ('reload') {
+            <button
+              type="button"
+              gfButton
+              variant="secondary"
+              [disabled]="busy()"
+              (click)="retryArticleConflict()"
+            >
+              Atualizar artigo
+            </button>
+          }
+          @case ('confirm') {
+            <button
+              type="button"
+              gfButton
+              variant="primary"
+              [disabled]="busy()"
+              (click)="save(true)"
+            >
+              {{ busy() ? 'A guardar…' : 'Confirmar e guardar rascunho' }}
+            </button>
+          }
+          @default {
+            <button type="submit" gfButton variant="primary" [disabled]="busy()">
+              {{ busy() ? 'A guardar…' : 'Guardar' }}
+            </button>
+          }
+        }
+      </div>
+    </form>
+    @if (confirmArticleDiscard()) {
+      <gf-dialog
+        title="Descartar artigo?"
+        [busy]="busy()"
+        (closed)="confirmArticleDiscard.set(false)"
+      >
+        <p class="m-0">As alterações do artigo ainda não foram guardadas e serão perdidas.</p>
+        <div
+          class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+        >
+          <button
+            gfButton
+            variant="secondary"
+            type="button"
+            [disabled]="busy()"
+            (click)="confirmArticleDiscard.set(false)"
+          >
+            Continuar a editar
+          </button>
+          <button
+            gfButton
+            variant="danger"
+            type="button"
+            [disabled]="busy()"
+            (click)="discardArticleForm()"
+          >
+            Descartar e fechar
+          </button>
+        </div>
+      </gf-dialog>
+    }
+  </gf-dialog>
+}
+@if (packFormOpen()) {
+  <gf-dialog
+    [title]="packEditing() ? 'Editar pack de sessões' : 'Novo pack de sessões'"
+    [busy]="busy()"
+    (closed)="requestClosePackForm()"
+  >
+    <form
+      [formGroup]="packForm"
+      novalidate
+      (ngSubmit)="savePack()"
+      [attr.aria-describedby]="packFormError() ? 'pack-form-error' : null"
+    >
+      <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
+        @if (packEditing(); as editing) {
+          <p class="sales-note col-span-full">Artigo: {{ editing.articleName }}</p>
+        } @else {
+          <label class="col-span-full">
+            Artigo local
+            <select
+              gfField
+              formControlName="articleId"
+              required
+              [attr.aria-invalid]="
+                packForm.controls.articleId.touched && packForm.controls.articleId.invalid
+                  ? 'true'
+                  : null
+              "
+              [attr.aria-describedby]="
+                packForm.controls.articleId.touched && packForm.controls.articleId.invalid
+                  ? 'pack-article-error'
+                  : null
+              "
+            >
+              <option value="" disabled>Escolher artigo…</option>
+              @for (article of packArticleOptions(); track article.id) {
+                <option [value]="article.id">{{ article.name }}</option>
+              }
+            </select>
+            @if (packForm.controls.articleId.touched && packForm.controls.articleId.invalid) {
+              <p id="pack-article-error" class="m-0 text-xs/copy text-danger" role="alert">
+                Escolha um artigo local.
+              </p>
+            }
+          </label>
+        }
+        <label>
+          Sessões
+          <input
+            gfField
+            type="number"
+            step="1"
+            min="1"
+            max="200"
+            formControlName="sessionCount"
+            required
+            [attr.aria-invalid]="
+              packForm.controls.sessionCount.touched && packForm.controls.sessionCount.invalid
+                ? 'true'
+                : null
+            "
+            [attr.aria-describedby]="
+              packForm.controls.sessionCount.touched && packForm.controls.sessionCount.invalid
+                ? 'pack-sessions-error'
+                : null
+            "
+          />
+          @if (packForm.controls.sessionCount.touched && packForm.controls.sessionCount.invalid) {
+            <p id="pack-sessions-error" class="m-0 text-xs/copy text-danger" role="alert">
+              Indique um número inteiro de sessões entre 1 e 200.
+            </p>
+          }
+        </label>
+        <label>
+          Serviço
+          <select
+            gfField
+            formControlName="serviceId"
+            required
+            [attr.aria-invalid]="
+              packForm.controls.serviceId.touched && packForm.controls.serviceId.invalid
+                ? 'true'
+                : null
+            "
+            [attr.aria-describedby]="
+              packForm.controls.serviceId.touched && packForm.controls.serviceId.invalid
+                ? 'pack-service-error'
+                : servicesStatus() === 'error'
+                  ? 'pack-services-load-error'
+                  : null
+            "
+          >
+            <option value="" disabled>
+              {{ servicesStatus() === 'loading' ? 'A carregar serviços…' : 'Escolher serviço…' }}
+            </option>
+            @if (missingEditedServiceOption(); as missing) {
+              <option [value]="missing.id">{{ missing.name }}</option>
+            }
+            @for (service of packServiceOptions(); track service.id) {
+              <option [value]="service.id">{{ service.name }}</option>
+            }
+            <option [value]="anyServiceValue">Qualquer serviço</option>
+          </select>
+          @if (packForm.controls.serviceId.touched && packForm.controls.serviceId.invalid) {
+            <p id="pack-service-error" class="m-0 text-xs/copy text-danger" role="alert">
+              Escolha um serviço ou selecione «Qualquer serviço».
+            </p>
+          }
+          @if (servicesStatus() === 'error') {
+            <gf-load-error
+              id="pack-services-load-error"
+              class="mt-2"
+              [reference]="servicesErrorRef()"
+              (retry)="reloadServices()"
+            >
+              Não foi possível carregar os serviços. {{ servicesError() }}
+            </gf-load-error>
+          }
+        </label>
+        <label>
+          Validade em dias (opcional)
+          <input
+            gfField
+            type="number"
+            step="1"
+            min="1"
+            max="3650"
+            formControlName="validityDays"
+            [attr.aria-invalid]="
+              packForm.controls.validityDays.touched && packForm.controls.validityDays.invalid
+                ? 'true'
+                : null
+            "
+            [attr.aria-describedby]="
+              packForm.controls.validityDays.touched && packForm.controls.validityDays.invalid
+                ? 'pack-validity-error'
+                : null
+            "
+          />
+          @if (packForm.controls.validityDays.touched && packForm.controls.validityDays.invalid) {
+            <p id="pack-validity-error" class="m-0 text-xs/copy text-danger" role="alert">
+              Indique um número inteiro de dias entre 1 e 3650.
+            </p>
+          }
+        </label>
+        @if (packEditing()) {
+          <label class="flex items-center gap-2">
+            <input type="checkbox" formControlName="active" class="size-5 accent-brand-700" /> Pack
+            ativo
+          </label>
+        }
+      </div>
+      <p class="sales-note">
+        Só artigos locais podem ser packs; os artigos do XD continuam a ser faturados no XD.
+      </p>
+      @if (packFormError()) {
+        <gf-alert id="pack-form-error" tone="danger">
+          Não foi possível guardar o pack. {{ packFormError() }}
+          <gf-error-reference [reference]="packFormErrorRef()" />
+        </gf-alert>
+      }
+      <div
+        class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+      >
+        <button
+          type="button"
+          gfButton
+          variant="secondary"
+          [disabled]="busy()"
+          (click)="requestClosePackForm()"
+        >
+          Cancelar
+        </button>
+        <button type="submit" gfButton variant="primary" [disabled]="busy()">
+          {{ busy() ? 'A guardar…' : 'Guardar' }}
+        </button>
+      </div>
+    </form>
+    @if (confirmPackDiscard()) {
+      <gf-dialog
+        title="Descartar pack de sessões?"
+        [busy]="busy()"
+        (closed)="confirmPackDiscard.set(false)"
+      >
+        <p class="m-0">As alterações do pack ainda não foram guardadas e serão perdidas.</p>
+        <div
+          class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+        >
+          <button
+            gfButton
+            variant="secondary"
+            type="button"
+            [disabled]="busy()"
+            (click)="confirmPackDiscard.set(false)"
+          >
+            Continuar a editar
+          </button>
+          <button
+            gfButton
+            variant="danger"
+            type="button"
+            [disabled]="busy()"
+            (click)="discardPackForm()"
+          >
+            Descartar e fechar
+          </button>
+        </div>
+      </gf-dialog>
+    }
+  </gf-dialog>
+}
+@if (pendingDeactivation(); as target) {
+  <gf-dialog
+    [title]="
+      target.kind === 'family'
+        ? 'Desativar família'
+        : target.kind === 'pack'
+          ? 'Desativar pack de sessões'
+          : 'Desativar artigo'
+    "
+    [busy]="busy()"
+    (closed)="closeDeactivationDialog()"
+  >
+    @if (deactivationStatus(); as status) {
+      <gf-alert tone="warning">{{ status }}</gf-alert>
+    } @else {
+      @switch (target.kind) {
+        @case ('family') {
+          <p class="wrap-anywhere">
+            Tem a certeza de que pretende desativar a família «{{ target.family.name }}»? Deixa de
+            aparecer no POS para novas vendas.
+          </p>
+        }
+        @case ('pack') {
+          <p class="wrap-anywhere">
+            Tem a certeza de que pretende desativar o pack «{{ target.template.articleName }}»?
+            Deixa de poder ser vendido como pack no POS.
+          </p>
+          <p class="wrap-anywhere">
+            {{ countLabel(target.template.sessionCount, 'sessão', 'sessões') }} ·
+            {{ packServiceName(target.template) }}
+          </p>
+        }
+        @case ('article') {
+          <p class="wrap-anywhere">
+            Tem a certeza de que pretende desativar o artigo «{{ target.article.name }}»? Deixa de
+            aparecer à venda no POS.
+          </p>
+          <p>Preço atual: {{ euros(target.article.price) }}</p>
+        }
+      }
+    }
+    @if (deactivationError()) {
+      <gf-alert tone="danger" class="mt-4">
+        {{ deactivationError() }}
+        <gf-error-reference [reference]="deactivationErrorRef()" />
+      </gf-alert>
+    }
     <div
       class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
     >
       <button
+        #cancelDeactivationButton
         gfButton
         variant="secondary"
-        type="button"
         [disabled]="busy()"
-        (click)="confirmPackDiscard.set(false)"
+        (click)="closeDeactivationDialog()"
       >
-        Continuar a editar
+        {{ deactivationStatus() ? 'Fechar' : 'Cancelar' }}
       </button>
-      <button
-        gfButton
-        variant="danger"
-        type="button"
-        [disabled]="busy()"
-        (click)="discardPackForm()"
-      >
-        Descartar e fechar
-      </button>
+      @if (deactivationNeedsRefresh()) {
+        <button
+          gfButton
+          variant="secondary"
+          [disabled]="busy()"
+          (click)="retryDeactivationRefresh()"
+        >
+          {{ busy() ? 'A atualizar…' : 'Atualizar dados' }}
+        </button>
+      } @else if (!deactivationStatus()) {
+        <button gfButton variant="danger" [disabled]="busy()" (click)="confirmDeactivation()">
+          {{ busy() ? 'A desativar…' : 'Desativar' }}
+        </button>
+      }
     </div>
   </gf-dialog>
-  }
-</gf-dialog>
-} @if (pendingDeactivation(); as target) {
-<gf-dialog
-  [title]="
-    target.kind === 'family'
-      ? 'Desativar família'
-      : target.kind === 'pack'
-        ? 'Desativar pack de sessões'
-        : 'Desativar artigo'
-  "
-  [busy]="busy()"
-  (closed)="closeDeactivationDialog()"
->
-  @if (deactivationStatus(); as status) {
-  <gf-alert tone="warning">{{ status }}</gf-alert>
-  } @else { @switch (target.kind) { @case ('family') {
-  <p class="wrap-anywhere">
-    Tem a certeza de que pretende desativar a família «{{ target.family.name }}»? Deixa de aparecer
-    no POS para novas vendas.
-  </p>
-  } @case ('pack') {
-  <p class="wrap-anywhere">
-    Tem a certeza de que pretende desativar o pack «{{ target.template.articleName }}»? Deixa de
-    poder ser vendido como pack no POS.
-  </p>
-  <p class="wrap-anywhere">
-    {{ countLabel(target.template.sessionCount, 'sessão', 'sessões') }} · {{
-    packServiceName(target.template) }}
-  </p>
-  } @case ('article') {
-  <p class="wrap-anywhere">
-    Tem a certeza de que pretende desativar o artigo «{{ target.article.name }}»? Deixa de aparecer
-    à venda no POS.
-  </p>
-  <p>Preço atual: {{ euros(target.article.price) }}</p>
-  } } } @if (deactivationError()) {
-  <gf-alert tone="danger" class="mt-4">
-    {{ deactivationError() }}
-    <gf-error-reference [reference]="deactivationErrorRef()" />
-  </gf-alert>
-  }
-  <div
-    class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-  >
-    <button
-      #cancelDeactivationButton
-      gfButton
-      variant="secondary"
-      [disabled]="busy()"
-      (click)="closeDeactivationDialog()"
-    >
-      {{ deactivationStatus() ? 'Fechar' : 'Cancelar' }}
-    </button>
-    @if (deactivationNeedsRefresh()) {
-    <button gfButton variant="secondary" [disabled]="busy()" (click)="retryDeactivationRefresh()">
-      {{ busy() ? 'A atualizar…' : 'Atualizar dados' }}
-    </button>
-    } @else if (!deactivationStatus()) {
-    <button gfButton variant="danger" [disabled]="busy()" (click)="confirmDeactivation()">
-      {{ busy() ? 'A desativar…' : 'Desativar' }}
-    </button>
-    }
-  </div>
-</gf-dialog>
 }
 <gf-unsaved-leave-dialog [departure]="departure" />

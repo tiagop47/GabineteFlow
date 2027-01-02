@@ -39,7 +39,7 @@
         Instagram.
       </span>
       @if (fieldError('slug'); as slugErr) {
-      <span id="slug-error" class="text-xs font-normal text-danger">{{ slugErr }}</span>
+        <span id="slug-error" class="text-xs font-normal text-danger">{{ slugErr }}</span>
       }
     </label>
 
@@ -61,9 +61,9 @@
           Tempo mínimo antes da marcação
         </span>
         @if (fieldError('minNoticeHours'); as minNoticeErr) {
-        <span id="min-notice-hours-error" class="text-xs font-normal text-danger">
-          {{ minNoticeErr }}
-        </span>
+          <span id="min-notice-hours-error" class="text-xs font-normal text-danger">
+            {{ minNoticeErr }}
+          </span>
         }
       </label>
       <label class="flex flex-col gap-1 text-sm font-medium">
@@ -83,9 +83,9 @@
           Janela máxima no futuro
         </span>
         @if (fieldError('maxDaysAhead'); as maxDaysErr) {
-        <span id="max-days-ahead-error" class="text-xs font-normal text-danger">
-          {{ maxDaysErr }}
-        </span>
+          <span id="max-days-ahead-error" class="text-xs font-normal text-danger">
+            {{ maxDaysErr }}
+          </span>
         }
       </label>
     </div>
@@ -115,8 +115,11 @@
       </figcaption>
       <p class="m-0 font-semibold text-ink">Marcação online</p>
       <p class="m-0 text-sm leading-relaxed wrap-anywhere text-muted">
-        {{ form().controls.intro.value.trim() || 'Escolha o serviço e a hora que lhe dão mais
-        jeito.' }}
+        {{
+          form().controls.intro.value.trim() ||
+            'Escolha o serviço e a hora que lhe dão mais
+        jeito.'
+        }}
       </p>
     </figure>
 
@@ -142,9 +145,9 @@
         contacto de privacidade.
       </span>
       @if (fieldError('privacyNotice'); as privacyErr) {
-      <span id="online-booking-privacy-error" class="text-xs font-normal text-danger">
-        {{ privacyErr }}
-      </span>
+        <span id="online-booking-privacy-error" class="text-xs font-normal text-danger">
+          {{ privacyErr }}
+        </span>
       }
     </label>
     <details class="group -mt-3">
@@ -179,24 +182,25 @@
       </span>
     </label>
     @if (preIntakeBlocked()) {
-    <gf-alert tone="warning">
-      A pré-ficha clínica só pode ser ativada com um aviso de privacidade. Preencha o campo «Aviso
-      de privacidade» acima, neste mesmo separador, e guarde as alterações.
-    </gf-alert>
-    } @if (activationBlocked()) {
-    <gf-alert tone="warning">
-      Para ativar a marcação online, configure primeiro o horário de pelo menos um profissional no
-      separador «Serviços e equipa».
-      <button
-        gfButton
-        variant="secondary"
-        type="button"
-        class="mt-2 block"
-        (click)="openTeamTab.emit()"
-      >
-        Ir para Serviços e equipa
-      </button>
-    </gf-alert>
+      <gf-alert tone="warning">
+        A pré-ficha clínica só pode ser ativada com um aviso de privacidade. Preencha o campo «Aviso
+        de privacidade» acima, neste mesmo separador, e guarde as alterações.
+      </gf-alert>
+    }
+    @if (activationBlocked()) {
+      <gf-alert tone="warning">
+        Para ativar a marcação online, configure primeiro o horário de pelo menos um profissional no
+        separador «Serviços e equipa».
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          class="mt-2 block"
+          (click)="openTeamTab.emit()"
+        >
+          Ir para Serviços e equipa
+        </button>
+      </gf-alert>
     }
 
     <gf-alert tone="info">
@@ -205,42 +209,48 @@
       A receção confirma por telefone e aceita o pedido na Agenda.
     </gf-alert>
 
-    @if (showFeedback()) { @if (error()) {
-    <gf-alert tone="danger">
-      {{ error() }} @if (settingsStale()) {
-      <p class="m-0 mt-1 text-xs">
-        Atualizar carrega a versão mais recente e substitui as alterações por guardar.
-      </p>
-      <button
-        gfButton
-        variant="secondary"
-        type="button"
-        class="mt-2 block"
-        [disabled]="saving()"
-        (click)="reloadRequested.emit()"
-      >
-        Atualizar dados
-      </button>
-      } @else if (!settingsLoaded()) {
-      <button
-        gfButton
-        variant="secondary"
-        type="button"
-        class="mt-2 block"
-        [disabled]="saving()"
-        (click)="reloadRequested.emit()"
-      >
-        Tentar novamente
-      </button>
+    @if (showFeedback()) {
+      @if (error()) {
+        <gf-alert tone="danger">
+          {{ error() }}
+          @if (settingsStale()) {
+            <p class="m-0 mt-1 text-xs">
+              Atualizar carrega a versão mais recente e substitui as alterações por guardar.
+            </p>
+            <button
+              gfButton
+              variant="secondary"
+              type="button"
+              class="mt-2 block"
+              [disabled]="saving()"
+              (click)="reloadRequested.emit()"
+            >
+              Atualizar dados
+            </button>
+          } @else if (!settingsLoaded()) {
+            <button
+              gfButton
+              variant="secondary"
+              type="button"
+              class="mt-2 block"
+              [disabled]="saving()"
+              (click)="reloadRequested.emit()"
+            >
+              Tentar novamente
+            </button>
+          }
+        </gf-alert>
       }
-    </gf-alert>
-    } @if (notice()) {
-    <gf-alert tone="success">{{ notice() }}</gf-alert>
-    } }
+      @if (notice()) {
+        <gf-alert tone="success">{{ notice() }}</gf-alert>
+      }
+    }
 
     <div class="flex flex-wrap items-center justify-end gap-3 pt-2">
       @if (servicesDirty()) {
-      <p class="m-0 mr-auto text-sm text-muted">Guarda também as alterações aos serviços online.</p>
+        <p class="m-0 mr-auto text-sm text-muted">
+          Guarda também as alterações aos serviços online.
+        </p>
       }
       <button gfButton variant="primary" type="submit" [disabled]="saveDisabled()">
         {{ saving() ? 'A guardar…' : 'Guardar alterações' }}

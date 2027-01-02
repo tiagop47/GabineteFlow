@@ -6,13 +6,13 @@
 >
 <div class="app-layout">
   @if (modalNavOpen()) {
-  <button
-    type="button"
-    class="nav-backdrop"
-    aria-label="Fechar menu"
-    tabindex="-1"
-    (click)="closeNav()"
-  ></button>
+    <button
+      type="button"
+      class="nav-backdrop"
+      aria-label="Fechar menu"
+      tabindex="-1"
+      (click)="closeNav()"
+    ></button>
   }
   <div class="sidebar-rail">
     <aside
@@ -31,13 +31,13 @@
       <div class="brand-row">
         <a class="brand" routerLink="/hoje"
           ><span class="brand-mark" aria-hidden="true"><img src="/favicon.svg" alt="" /></span
-          ><span
-            >@if (branding.custom()) { {{ branding.name() }} } @else { gabinete<span
-              class="brand-light"
-              >flow</span
-            >
-            }</span
-          ></a
+          ><span>
+            @if (branding.custom()) {
+              {{ branding.name() }}
+            } @else {
+              gabinete<span class="brand-light">flow</span>
+            }
+          </span></a
         >
         <button
           #navCloseButton
@@ -51,62 +51,69 @@
       </div>
       <nav #navigation aria-label="Navegação principal" class="main-nav">
         @if (session.can('Finance.Read')) {
-        <a
-          routerLink="/vendas"
-          class="nav-pos-cta"
-          [class.active]="isItemActive('/vendas')"
-          [attr.aria-current]="isItemActive('/vendas') ? 'page' : null"
-        >
-          <gf-icon name="bag" />POS
-        </a>
-        } @for (item of topNavItems(); track item.path) {
-        <a
-          routerLink="{{ item.path }}"
-          [class.active]="isItemActive(item.path)"
-          [attr.aria-current]="isItemActive(item.path) ? 'page' : null"
-        >
-          <gf-icon [name]="item.icon" />{{ item.label }}
-        </a>
+          <a
+            routerLink="/vendas"
+            class="nav-pos-cta"
+            [class.active]="isItemActive('/vendas')"
+            [attr.aria-current]="isItemActive('/vendas') ? 'page' : null"
+          >
+            <gf-icon name="bag" />POS
+          </a>
+        }
+        @for (item of topNavItems(); track item.path) {
+          <a
+            routerLink="{{ item.path }}"
+            [class.active]="isItemActive(item.path)"
+            [attr.aria-current]="isItemActive(item.path) ? 'page' : null"
+          >
+            <gf-icon [name]="item.icon" />{{ item.label }}
+          </a>
         }
         <hr class="nav-divider" />
-        @for (group of navGroups(); track group.id) { @let visible = visibleItems(group); @if
-        (visible.length > 0) {
-        <div class="nav-group" [class.expanded]="isGroupExpanded(group)">
-          <button
-            type="button"
-            class="nav-group-toggle"
-            [attr.aria-expanded]="isGroupExpanded(group)"
-            [attr.aria-controls]="'nav-group-' + group.id"
-            (click)="toggleGroup(group)"
-          >
-            <span class="nav-group-label">{{ group.label }}</span>
-            <gf-icon name="chevronDown" class="nav-group-chevron" />
-          </button>
-          <div
-            class="nav-group-items"
-            [id]="'nav-group-' + group.id"
-            [hidden]="!isGroupExpanded(group)"
-          >
-            @for (item of visible; track item.path) {
-            <a routerLink="{{ item.path }}" routerLinkActive="active" ariaCurrentWhenActive="page">
-              <gf-icon [name]="item.icon" /><span>{{ item.label }}</span>
-              @if (item.moduleBadge) {
-              <span class="nav-module-badge" title="Módulo opcional não subscrito"
-                >{{ item.moduleBadge }}</span
+        @for (group of navGroups(); track group.id) {
+          @let visible = visibleItems(group);
+          @if (visible.length > 0) {
+            <div class="nav-group" [class.expanded]="isGroupExpanded(group)">
+              <button
+                type="button"
+                class="nav-group-toggle"
+                [attr.aria-expanded]="isGroupExpanded(group)"
+                [attr.aria-controls]="'nav-group-' + group.id"
+                (click)="toggleGroup(group)"
               >
-              }
-            </a>
-            }
-          </div>
-        </div>
-        } }
+                <span class="nav-group-label">{{ group.label }}</span>
+                <gf-icon name="chevronDown" class="nav-group-chevron" />
+              </button>
+              <div
+                class="nav-group-items"
+                [id]="'nav-group-' + group.id"
+                [hidden]="!isGroupExpanded(group)"
+              >
+                @for (item of visible; track item.path) {
+                  <a
+                    routerLink="{{ item.path }}"
+                    routerLinkActive="active"
+                    ariaCurrentWhenActive="page"
+                  >
+                    <gf-icon [name]="item.icon" /><span>{{ item.label }}</span>
+                    @if (item.moduleBadge) {
+                      <span class="nav-module-badge" title="Módulo opcional não subscrito">{{
+                        item.moduleBadge
+                      }}</span>
+                    }
+                  </a>
+                }
+              </div>
+            </div>
+          }
+        }
       </nav>
       <div class="sidebar-bottom">
         <gf-install-app />
         @if (supportContact()) {
-        <button type="button" class="support-entry" (click)="supportOpen.set(true)">
-          <gf-icon name="message" /><span>Precisa de ajuda?</span>
-        </button>
+          <button type="button" class="support-entry" (click)="supportOpen.set(true)">
+            <gf-icon name="message" /><span>Precisa de ajuda?</span>
+          </button>
         }
         <div class="user-block">
           <a class="user-identity" routerLink="/conta" aria-label="A minha conta">
@@ -130,9 +137,9 @@
             (click)="lockScreen()"
           >
             @if (busyAction() === 'lock') {
-            <span class="action-busy-label">A bloquear…</span>
+              <span class="action-busy-label">A bloquear…</span>
             } @else {
-            <gf-icon name="lock" />
+              <gf-icon name="lock" />
             }
           </button>
           <button
@@ -146,14 +153,14 @@
             (click)="logout()"
           >
             @if (busyAction() === 'logout') {
-            <span class="action-busy-label">A terminar…</span>
+              <span class="action-busy-label">A terminar…</span>
             } @else {
-            <gf-icon name="logout" />
+              <gf-icon name="logout" />
             }
           </button>
         </div>
         @if (accountActionError()) {
-        <gf-alert tone="danger" class="mt-2 block">{{ accountActionError() }}</gf-alert>
+          <gf-alert tone="danger" class="mt-2 block">{{ accountActionError() }}</gf-alert>
         }
       </div>
     </aside>
@@ -179,25 +186,25 @@
       </div>
       <span class="user-role" aria-label="Tipo de utilizador">{{ roleLabel() }}</span>
       @if (!isSwitcherOpen() && switcherError()) {
-      <gf-alert tone="danger" class="switcher-error">
-        <div class="flex items-center justify-between gap-2">
-          <span>{{ switcherError() }}</span>
-          <button
-            type="button"
-            class="icon-button inline-grid size-11 shrink-0 place-items-center rounded-full border border-line bg-transparent text-ink transition-colors duration-150 hover:bg-subtle"
-            aria-label="Fechar aviso"
-            (click)="closeSwitcher(true)"
-          >
-            <gf-icon name="close" />
-          </button>
-        </div>
-      </gf-alert>
+        <gf-alert tone="danger" class="switcher-error">
+          <div class="flex items-center justify-between gap-2">
+            <span>{{ switcherError() }}</span>
+            <button
+              type="button"
+              class="icon-button inline-grid size-11 shrink-0 place-items-center rounded-full border border-line bg-transparent text-ink transition-colors duration-150 hover:bg-subtle"
+              aria-label="Fechar aviso"
+              (click)="closeSwitcher(true)"
+            >
+              <gf-icon name="close" />
+            </button>
+          </div>
+        </gf-alert>
       }
     </header>
     <main id="main" tabindex="-1">
       <gf-communication-alerts />
       @for (slot of activeEstablishmentSlots(); track slot.id) {
-      <router-outlet />
+        <router-outlet />
       }
     </main>
     <p class="sr-only" aria-live="polite">{{ routeAnnouncement() }}</p>
@@ -205,50 +212,61 @@
     <footer class="app-footer">{{ branding.name() }}</footer>
   </div>
   @if (confirmAccountAction(); as action) {
-  <gf-dialog
-    [title]="action === 'logout' ? 'Terminar sessão?' : 'Bloquear ecrã?'"
-    (closed)="confirmAccountAction.set(null)"
-  >
-    <p class="m-0">
-      {{ action === 'logout' ? 'Tem trabalho por guardar. Se terminar a sessão, pode perder essas
-      alterações.' : 'Tem trabalho por guardar. Se bloquear o ecrã, pode perder essas alterações.'
-      }}
-    </p>
-    <div class="mt-6 flex flex-wrap justify-end gap-2">
-      <button gfButton variant="secondary" (click)="confirmAccountAction.set(null)">
-        Continuar a trabalhar
-      </button>
-      <button
-        gfButton
-        variant="danger"
-        (click)="action === 'logout' ? performLogout() : lockWorkspace()"
-      >
-        {{ action === 'logout' ? 'Terminar sessão mesmo assim' : 'Bloquear mesmo assim' }}
-      </button>
-    </div>
-  </gf-dialog>
-  } @if (supportOpen() && supportContact(); as contact) {
-  <gf-dialog title="Precisa de ajuda?" (closed)="supportOpen.set(false)">
-    <div class="support-contact">
-      <p class="support-name">{{ contact.displayName }}</p>
-      @if (contact.schedule) {
-      <p class="support-schedule"><gf-icon name="clock" />{{ contact.schedule }}</p>
-      }
-      <div class="support-actions">
-        @if (contact.links.whatsapp; as whatsapp) {
-        <a gfButton variant="primary" [href]="whatsapp" target="_blank" rel="noopener noreferrer"
-          ><gf-icon name="message" />WhatsApp</a
-        >
-        } @if (contact.links.phone; as phone) {
-        <a gfButton [href]="phone"><gf-icon name="phone" />Ligar</a>
-        } @if (contact.links.email; as email) {
-        <a gfButton [href]="email"><gf-icon name="mail" />Email</a>
-        }
-      </div>
-      <p class="support-note">
-        Não envie dados de clientes por estes canais. Descreva o problema e o ecrã onde aconteceu.
+    <gf-dialog
+      [title]="action === 'logout' ? 'Terminar sessão?' : 'Bloquear ecrã?'"
+      (closed)="confirmAccountAction.set(null)"
+    >
+      <p class="m-0">
+        {{
+          action === 'logout'
+            ? 'Tem trabalho por guardar. Se terminar a sessão, pode perder essas
+      alterações.'
+            : 'Tem trabalho por guardar. Se bloquear o ecrã, pode perder essas alterações.'
+        }}
       </p>
-    </div>
-  </gf-dialog>
+      <div class="mt-6 flex flex-wrap justify-end gap-2">
+        <button gfButton variant="secondary" (click)="confirmAccountAction.set(null)">
+          Continuar a trabalhar
+        </button>
+        <button
+          gfButton
+          variant="danger"
+          (click)="action === 'logout' ? performLogout() : lockWorkspace()"
+        >
+          {{ action === 'logout' ? 'Terminar sessão mesmo assim' : 'Bloquear mesmo assim' }}
+        </button>
+      </div>
+    </gf-dialog>
+  }
+  @if (supportOpen() && supportContact(); as contact) {
+    <gf-dialog title="Precisa de ajuda?" (closed)="supportOpen.set(false)">
+      <div class="support-contact">
+        <p class="support-name">{{ contact.displayName }}</p>
+        @if (contact.schedule) {
+          <p class="support-schedule"><gf-icon name="clock" />{{ contact.schedule }}</p>
+        }
+        <div class="support-actions">
+          @if (contact.links.whatsapp; as whatsapp) {
+            <a
+              gfButton
+              variant="primary"
+              [href]="whatsapp"
+              target="_blank"
+              rel="noopener noreferrer"
+              ><gf-icon name="message" />WhatsApp</a
+            >
+          }
+          @if (contact.links.phone; as phone) {
+            <a gfButton [href]="phone"><gf-icon name="phone" />Ligar</a>
+          }
+          @if (contact.links.email; as email) {
+            <a gfButton [href]="email"><gf-icon name="mail" />Email</a>
+          }
+        </div>
+        <p class="support-note">
+          Não envie dados de clientes por estes canais. Descreva o problema e o ecrã onde aconteceu.
+        </p>
+      </div>
+    </gf-dialog>
   }
 </div>
